@@ -28,6 +28,28 @@
 
 ## Uncommitted
 
+### Changed
+
+- **The feedback board takes every kind of feedback,** not only feature requests: its first tab is now **Feedback** (was Feature requests), and a new post must be tagged **Bug report**, **Feature request** or **General enquiry** before Post works (`TagPicker` in `feedback/src/ui.tsx`). The tag shows on each post, Filter has a Type section beside Status, and the title's and description's hints follow the tag. Posts made before tags are feature requests.
+- **A new post starts with its author's vote,** as on Reddit, so it opens at 1 (`insertPost` in `feedback/worker/writes.ts`).
+- **Descriptions and comments are Markdown:** written as formatted text in a Tiptap editor with a toolbar (heading, subheading, bold, italic, strikethrough, lists, code, quote, link, attach a picture) or, after **Show Markdown** (remembered per browser), as source to paste into; the toolbar wraps the selection in either (`feedback/src/editor.tsx`). Posts and comments are drawn with Streamdown, sanitized, with raw HTML shown as text and pictures only from the board's own attachments (`feedback/src/prose.tsx`). Both load only when first needed. This replaces the plain text boxes and plain-text display.
+- **Bylines use Axiom's dot** (the command palette's 3px dot, `Dot` in `feedback/src/ui.tsx`) in place of a typed `·`.
+- **The feedback board is restyled to DESIGN.md's rules** in Axiom's colours: the list is one surface with hairlines between posts (was a rounded card per post), a status is a quiet pill with only its icon tinted and the tag is plain text beside it (were two coloured pills), buttons, fields and the tag picker (now a segmented control) have 6px corners instead of pills, the page loses the calculator's glow, and the header sits on a hairline with a visible page title on Feedback and Roadmap. A post sits on the page rather than in a card; roadmap columns are headed lists rather than coloured pills. The vote count rolls when it changes (beUI's `DigitSwap`), the editor's toolbar shows beUI tooltips, and the header fits a phone.
+- **Roadmap cards drag with dnd kit** (`feedback/src/roadmap.tsx`), with a lifted copy under the pointer; it works with touch and pens, where the browser's own drag and drop didn't, and a click without a drag still opens the post. Alt and the arrow keys still move a focused card.
+
+### Added
+
+- **Authors can edit and delete their own posts** on the feedback board: **Edit** beside the title opens the title, tag and description (it replaces Axiom's Edit title, which now edits all three too), until Axiom closes the post; **Delete post** beside Copy link, until Axiom puts it on the roadmap or closes it (`changePost` and `removePost` in `feedback/worker/writes.ts`, `PATCH`/`DELETE /api/posts/:id`).
+- **A post's history in its discussion,** as GitHub shows an issue's events: each change of status, title, description or tag, by its author, Axiom on the site or the roadmap, or an agent, sits between the comments with who made it and when ("Axiom changed the status from Open to Planned"). A second change of the same thing by the same person within five minutes updates that entry, or removes it if it's undone (`foldEvent`). Stored in the new `events` table (`feedback/migrations/0002_tags_and_history.sql`, which also adds `posts.tag`).
+- **Drop files on a post or comment box** to attach them: "Drop your files here" covers the box while they're dragged over it, as Axiom does over its window (`DropZone`).
+
+### Under the hood
+
+- The agent API's `update_post` takes `body` and `tag`, `create_post` requires `tag`, `list_posts` filters by `tag`, `get_post` returns `history`, and the new `delete_post` tool (`DELETE /api/agent/posts/:id`) deletes a post with its comments, votes, history and files. Agent edits show in the post's history, signed Axiom (`feedback/worker/agent.ts`).
+- Deleting a post (from the site, its author or an agent) removes its row and, through `ON DELETE CASCADE`, its comments, votes, history and file rows, after its files in R2. Post numbers stay `AUTOINCREMENT`, so a deleted post's number is never reused.
+- `PRIVACY.md`'s "The feedback board" now covers editing (a changed title stays visible in the history; a description keeps no old copy) and deleting your own post, which replaces "there is no delete button for it".
+- `components/markdown.tsx` takes `rehypePlugins`, which the board uses to draw strangers' Markdown safely; the assistant's replies are unchanged. `@tiptap/react`, `@tiptap/pm`, `@tiptap/starter-kit`, `@tiptap/markdown`, `@tiptap/extensions`, `@dnd-kit/core`, `@dnd-kit/sortable` and `@dnd-kit/utilities` are new dependencies, used only by the board.
+
 ## [v0.4.1](https://github.com/notnooob/axiom/compare/v0.4.0...v0.4.1) — 2026-12-05
 
 ![Axiom 0.4.1: the feedback board's requests with their votes, a reply from Axiom in a discussion, a two-word name instead of an account, the Feedback link under the calculator, and the roadmap's Planned, In progress and Completed columns, round the words Axiom 0.4.1, the feedback board](assets/changelog/0.4.1.png)

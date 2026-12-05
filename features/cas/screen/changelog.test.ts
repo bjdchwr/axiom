@@ -123,6 +123,7 @@ describe("the changelog", () => {
     expect(bundledReleases[0]!.sections.map((s) => s.title)).toContain("Under the hood");
     expect(bundledReleases[1]!.hero?.src).toContain("assets/changelog/0.4.0.png");
     expect(bundledReleases[2]!.sections.length).toBeGreaterThan(1);
-    expect(bundledDraft).toBeUndefined();
+    expect(bundledDraft).toMatchObject({ version: "Uncommitted", draft: true });
+    expect(bundledDraft!.sections.length).toBeGreaterThan(0);
   });
 });
