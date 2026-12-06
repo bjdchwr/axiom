@@ -60,6 +60,7 @@
 
 ### Fixed
 
+- **A bracket typed before what's already there closes after it, as on the handheld:** with √(9−x) and the cursor before the 9, ( gives √((9−x)), and 2+3·4 with the cursor before the 3 gives 2+(3·4), the cursor inside; typing ) part-way through moves the closing bracket there (2+(3)·4). A command from a menu or the Catalog (sin(, solve( …) wraps what follows the same way. Before, ( put an empty pair at the cursor, so √(()9−x) (`openGroup` in `math/editor.ts`).
 - **▶Sphere and ▶Cylind work from the full value, not the one shown:** `[1.,1.,1.]▶Sphere` gave φ = 0.955316 from ρ rounded to 1.73205; it is 0.955317, as on the handheld (`engine/eval-matrix.ts`).
 - **A typed list keeps its whole numbers whole beside a decimal:** `{1.5,2}` is {1.5,2}, as on the handheld (was {1.5,2.}; `engine/translate.ts`).
 - **π over a number times something is one fraction:** π/2·x reads π·x/2 and a derivative in degrees π·cos(x)/180, as the handheld writes them (`engine/canonical.ts`).

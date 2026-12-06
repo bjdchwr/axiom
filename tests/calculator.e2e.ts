@@ -137,6 +137,16 @@ describe("calculator", () => {
     await expect(keys.getByRole("button", /^enter/)).toBeInViewport();
   });
 
+  test("closes a bracket typed before 3+4 after the 4, so 2*(3+4) is 14", async ({ app, screen }) => {
+    await openCalculator(app, screen);
+    const calculator = screen.getByRole("application", "CAS calculator");
+    for (const k of "2*3+4") await calculator.press(k);
+
+    for (const k of ["ArrowLeft", "ArrowLeft", "ArrowLeft", "(", "Enter"]) await calculator.press(k);
+
+    await expect(screen.getByRole("status")).toHaveText("2*(3+4). Result: 14");
+  });
+
   test("puts the keypad beside the screen on a phone on its side, enter in view", async ({ app, screen, browser }) => {
     await browser.setViewport({ width: 844, height: 390 });
     await openCalculator(app, screen);
