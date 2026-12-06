@@ -18,6 +18,7 @@ import { copyVar, financeCalls, numericFinance, OMITTED } from "./eval-finance";
 import { domainCommand } from "./eval-domain";
 import { familyText, frac, intoPeriod, type PiFrac } from "./domain";
 import { inBase, setNumberStyle } from "./number-style";
+import { hasUnitSymbols, isUnitName, showUnits, UnitsError } from "./units";
 
 /**
  * One entry-line evaluation: entry-line text in, the answer out. The
@@ -42,7 +43,7 @@ export type Settings = {
   vector?: "rect" | "cyl" | "sph";
   /** Base: whole numbers in answers written as 0h… or 0b… (number-style.ts). */
   base?: "dec" | "hex" | "bin";
-  /** Unit System: kept for the document; Axiom has no units to convert yet. */
+  /** Unit System: the units an answer with units is shown in, SI or Eng/US (units.ts). */
   units?: "si" | "us";
 };
 
@@ -141,7 +142,7 @@ const NOT_UNKNOWNS = new Set(["π", "ℯ", "i", "∞", "undef", "Done", "true", 
 function hasUnknown(a: Ast): boolean {
   let found = false;
   mapAst(a, (x) => {
-    if (x.k === "sym" && !NOT_UNKNOWNS.has(x.name)) found = true;
+    if (x.k === "sym" && !NOT_UNKNOWNS.has(x.name) && !isUnitName(x.name)) found = true;
     return x;
   });
   return found;
@@ -183,6 +184,11 @@ async function asSettingsShow(r: EvalResult, text: string, giac: Giac, opts: Par
   if (!r.ok) return r;
   const s = opts.settings;
   let out = r;
+  if (hasUnitSymbols(out.output)) {
+    const output = unitsShown(() => showUnits(r.output, { us: s.units === "us", digits: s.digits }));
+    if (typeof output === "string") return { ok: false, input: r.input, error: output };
+    out = { ...out, output, outputText: print(output) };
+  }
   if ((s.cas === "exact" || s.cas === "off") && !r.definition && !r.definitions?.length && hasUnknown(r.output)) return { ok: false, input: r.input, error: CAS_RESTRICTED };
   if (s.cas === "off" && !rational(r.output)) {
     const approx = await nested(text, giac, { ...opts, approx: true });
@@ -198,6 +204,41 @@ async function asSettingsShow(r: EvalResult, text: string, giac: Giac, opts: Par
     if (output !== out.output) out = { ...out, output, outputText: print(output) };
   }
   return out;
+}
+
+/** showUnits' answer, or its error message. */
+function unitsShown(show: () => Ast): Ast | string {
+  try {
+    return show();
+  } catch (e) {
+    if (e instanceof UnitsError) return e.message;
+    throw e;
+  }
+}
+
+/**
+ * ▶ to units (1_ft▶_m), tmpCnv and ΔtmpCnv: the value worked out, then shown
+ * in the units asked for rather than the Unit System's.
+ */
+async function unitConversion(input: Ast, giac: Giac, opts: Parameters<typeof evaluate>[2]): Promise<EvalResult | null> {
+  let value: Ast | undefined;
+  let target: Ast | undefined;
+  if (input.k === "post" && input.op.startsWith("▶_")) {
+    value = input.a;
+    try {
+      target = parse(input.op.slice(1));
+    } catch {
+      return { ok: false, input, error: "Error: Syntax" };
+    }
+  } else if (input.k === "call" && (input.f === "tmpCnv" || input.f === "ΔtmpCnv")) {
+    if (input.args.length !== 2) return { ok: false, input, error: "Error: Too few arguments" };
+    [value, target] = input.args as [Ast, Ast];
+  } else return null;
+  const r = await nested(print(value), giac, opts);
+  if (!r.ok) return { ...r, input };
+  const output = unitsShown(() => showUnits(r.output, { us: opts.settings.units === "us", digits: opts.settings.digits, target, delta: input.k === "call" && input.f === "ΔtmpCnv" }));
+  if (typeof output === "string") return { ok: false, input, error: output };
+  return { ok: true, input, output, outputText: print(output) };
 }
 
 const SOLVE_LIKE = new Set(["solve", "cSolve", "zeros", "cZeros", "nSolve"]);
@@ -384,6 +425,8 @@ async function evaluateText(
   if (refused) return { ok: false, input, error: refused };
   const vector = await vectorConversion(input, giac, opts, nested);
   if (vector) return vector;
+  const units = await unitConversion(input, giac, opts);
+  if (units) return units;
   if (input.k === "bin" && input.op === ":") return statements(input, giac, opts);
   // With no answer before it (a new document), ans is an error,
   // never whatever Giac last worked out.

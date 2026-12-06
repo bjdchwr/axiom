@@ -60,4 +60,20 @@ describe("settings", () => {
 
     await expect(screen.getByRole("status")).toHaveText("sin(100). Result: 1");
   });
+
+  test("shows 1_m in feet after Unit System is Eng/US", async ({ app, screen }) => {
+    await openCalculator(app, screen);
+    const calculator = screen.getByRole("application", "CAS calculator");
+    await calculator.press("Control+k");
+    await screen.getByRole("menuitem", /^7 Settings & Status/).tap();
+    await screen.getByRole("menuitem", /^2 Document Settings/).tap();
+    const settings = screen.getByRole("dialog", "Document Settings");
+    await settings.getByRole("button", "SI").tap();
+    await screen.getByRole("listbox", "Unit System").getByRole("option", "Eng/US").tap();
+    await settings.getByRole("button", "OK").tap();
+
+    for (const k of ["1", "_", "m", "Enter"]) await calculator.press(k);
+
+    await expect(screen.getByRole("status")).toHaveText("1_m. Result: 3.28084*_ft");
+  });
 });

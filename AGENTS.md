@@ -172,7 +172,7 @@ An entry goes through these steps:
 4. `engine/format.ts` turns Giac's output back into an AST.
 5. `engine/canonical.ts` rewrites it into the handheld's normal form, and `decimal.ts` applies the handheld's 14-digit decimal arithmetic.
 
-`engine/evaluate.ts` (~4,300 lines) runs those steps for one entry, including special cases like Define and `|` (with). The statistics commands are in `engine/eval-stats.ts` and the finance ones (and CopyVar) in `engine/eval-finance.ts`. `domain()` is `engine/eval-domain.ts` (Giac's answer, or a periodic one worked out there) written the handheld's way by `engine/domain.ts` (pure, tested). `engine/stats.ts` and `engine/finance.ts` work in plain numbers (regressions, quartiles, TVM, amortisation). `engine/warnings.ts` holds the ⚠ messages.
+`engine/evaluate.ts` (~4,300 lines) runs those steps for one entry, including special cases like Define and `|` (with). The statistics commands are in `engine/eval-stats.ts` and the finance ones (and CopyVar) in `engine/eval-finance.ts`. `domain()` is `engine/eval-domain.ts` (Giac's answer, or a periodic one worked out there) written the handheld's way by `engine/domain.ts` (pure, tested). `engine/stats.ts` and `engine/finance.ts` work in plain numbers (regressions, quartiles, TVM, amortisation). `engine/warnings.ts` holds the ⚠ messages. Units (`1_ft`, `▶_m`, the Unit System) are `engine/units.ts`: translate.ts writes a unit as its SI value times `axunit_` symbols, and `showUnits` writes an answer's symbols back in the system's units.
 
 `benchmark-cases.ts` and `benchmark.test.ts` are the parity benchmark (`npm run bench`); the test is skipped in a normal `npm test`.
 

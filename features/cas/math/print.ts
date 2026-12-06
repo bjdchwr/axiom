@@ -31,6 +31,9 @@ const PREC: Record<string, number> = {
   "^": 10,
 };
 
+/** A postfix operator's precedence: ▶ to units takes everything before it, as the handheld writes 1·_m▶_ft. */
+export const postPrec = (op: string) => (op.startsWith("▶_") ? 2 : 11);
+
 export function precOf(a: Ast): number {
   switch (a.k) {
     case "bin":
@@ -42,7 +45,7 @@ export function precOf(a: Ast): number {
     case "define":
       return 0;
     case "post":
-      return 11;
+      return postPrec(a.op);
     case "num":
       // A negative literal behaves like a negation.
       return a.v.startsWith("-") ? 9 : 12;
@@ -84,7 +87,7 @@ export function print(a: Ast, opts: PrintOptions = {}): string {
     case "not":
       return `not ${wrap(a.a, precOf(a.a) < 5)}`;
     case "post":
-      return `${wrap(a.a, precOf(a.a) < 11)}${a.op}`;
+      return `${wrap(a.a, precOf(a.a) < postPrec(a.op))}${a.op}`;
     case "define":
       return `Define ${p(a.lhs)}=${p(a.rhs)}`;
     case "bin": {

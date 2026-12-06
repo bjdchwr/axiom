@@ -239,6 +239,14 @@ export function tokenize(src: string, asTyped = false): Tok[] {
       space = false;
       continue;
     }
+    // A unit, _m or _°C: one name, kept as typed (the engine finds units in any case).
+    if (c === "_" && /[\p{L}°]/u.test(peek(1))) {
+      let v = take() + take();
+      while (i < chars.length && isIdPart(peek())) v += take();
+      out.push({ t: "id", v, space });
+      space = false;
+      continue;
+    }
     if (isIdStart(c)) {
       let v = "";
       while (i < chars.length && isIdPart(peek())) v += take();
@@ -299,6 +307,8 @@ export function tokenize(src: string, asTyped = false): Tok[] {
     if (c === "▶" || c === "►") {
       let v = "▶";
       i++;
+      // ▶_ft^2, ▶_m/_s: the units to convert to, all of them.
+      if (peek() === "_") while (i < chars.length && /[\p{L}\p{N}_°^*/−-]/u.test(peek())) v += take();
       while (i < chars.length && isIdPart(peek())) v += take();
       // ▶approxFraction() is written with empty brackets.
       if (peek() === "(" && peek(1) === ")") i += 2;

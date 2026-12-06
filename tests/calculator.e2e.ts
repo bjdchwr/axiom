@@ -114,4 +114,15 @@ describe("calculator", () => {
 
     await expect(screen.getByRole("dialog", "Catalog").getByRole("option", "domain(")).toBeVisible();
   });
+
+  test("converts 1_m to feet with ▶ from the Catalog's Units tab", async ({ app, screen }) => {
+    await openCalculator(app, screen);
+    const calculator = screen.getByRole("application", "CAS calculator");
+    for (const k of ["1", "_", "m"]) await calculator.press(k);
+
+    await screen.getByRole("group", "Keypad").getByRole("button", /^Catalog/).tap();
+    for (const k of ["3", "ArrowDown", "Enter", "_", "f", "t", "Enter"]) await calculator.press(k);
+
+    await expect(screen.getByRole("status")).toHaveText("1_m▶_ft. Result: 3.28084*_ft");
+  });
 });

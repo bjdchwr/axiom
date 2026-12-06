@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 VCE Hub. Part of the /cas calculator: https://github.com/vcehub/cas
 import { COMMAND_WORDS, type Ast } from "./ast";
-import { precOf } from "./print";
+import { postPrec, precOf } from "./print";
 
 /**
  * The 2D expression tree: what the entry line edits and what history rows
@@ -69,7 +69,7 @@ export function astToRow(a: Ast): Row {
     case "not":
       return [...chars("not "), ...wrapped(a.a, precOf(a.a) < 5)];
     case "post":
-      return [...wrapped(a.a, precOf(a.a) < 11), ...chars(a.op)];
+      return [...wrapped(a.a, precOf(a.a) < postPrec(a.op)), ...chars(a.op)];
     case "define":
       return [...chars("Define "), ...r(a.lhs), ...chars("="), ...r(a.rhs)];
     case "call":

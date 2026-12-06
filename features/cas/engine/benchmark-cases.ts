@@ -27,6 +27,7 @@ const P = c("Probability");
 const S = c("Statistics");
 const F = c("Finance");
 const D = c("Define & variables");
+const U = c("Units");
 
 export const CASES: Case[] = [
   // Algebra
@@ -302,4 +303,24 @@ export const CASES: Case[] = [
   D("factor, x holding a value", "factor(x^2-4,x)", "5", { before: ["3→x"] }),
   D("tangentLine, x holding a value", "tangentLine(x^2,x,1)", "5", { before: ["3→x"] }),
   D("taylor, x holding a value", "taylor(sin(x),x,3)", "-3/2", { before: ["3→x"] }),
+  // Units (SI, the default Unit System; Eng/US is checked in units.test.ts and settings.e2e.ts)
+  U("unit", "1_ft", "0.3048*_m"),
+  U("unit (area)", "2_ft*3_ft", "0.557418*_m^2"),
+  U("unit (prefix)", "1_km", "1000.*_m"),
+  U("unit (volume)", "1_gal", "0.003785*_m^3"),
+  U("unit (time)", "1_hr+30_min", "5400.*_s"),
+  U("unit (speed)", "1_mph", "0.44704*_m/_s"),
+  U("unit (named)", "1_lbf", "4.44822*_N"),
+  U("unit (mass)", "1_lb", "0.453592*_kg"),
+  U("unit (constant)", "1_c", "2.99792E8*_m/_s"),
+  U("unit (any case)", "1_L", "0.001*_m^3"),
+  U("unit with a variable", "2_m*x", "2.*x*_m"),
+  U("unit ▶", "1_m▶_ft", "3.28084*_ft"),
+  U("unit ▶ (speed)", "60_mph▶_kph", "96.5606*_kph"),
+  U("unit ▶ (area)", "2_m*3_m▶_ft^2", "64.5835*_ft^2"),
+  U("unit ▶ (temperature)", "100_°C▶_°F", "212.*_°F"),
+  U("tmpCnv", "tmpCnv(100_°C,_°F)", "212.*_°F"),
+  U("ΔtmpCnv", "ΔtmpCnv(10_°C,_°F)", "18.*_°F"),
+  U("units that don't add", "1_m+1_s", undefined, { error: true }),
+  U("unit ▶ wrong dimension", "1_m▶_s", undefined, { error: true }),
 ];

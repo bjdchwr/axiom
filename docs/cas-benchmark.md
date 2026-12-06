@@ -1,6 +1,6 @@
 # Calculator benchmark
 
-246 of 246 commands give the handheld's answer (100%).
+265 of 265 commands give the handheld's answer (100%).
 
 The Calculator menu has 346 items, as the handheld's: 346 are built and 0 are greyed (not built yet).
 
@@ -322,3 +322,27 @@ Each command is typed as a student would and run through the same `evaluate()` t
 | factor, x holding a value | `factor(x^2-4,x)` | `5` | ✓ |
 | tangentLine, x holding a value | `tangentLine(x^2,x,1)` | `5` | ✓ |
 | taylor, x holding a value | `taylor(sin(x),x,3)` | `-3/2` | ✓ |
+
+### Units (19/19)
+
+| Command | Typed | Answer | |
+|---|---|---|---|
+| unit | `1_ft` | `0.3048*_m` | ✓ |
+| unit (area) | `2_ft*3_ft` | `0.557418*_m^2` | ✓ |
+| unit (prefix) | `1_km` | `1000.*_m` | ✓ |
+| unit (volume) | `1_gal` | `0.003785*_m^3` | ✓ |
+| unit (time) | `1_hr+30_min` | `5400.*_s` | ✓ |
+| unit (speed) | `1_mph` | `0.44704*_m/_s` | ✓ |
+| unit (named) | `1_lbf` | `4.44822*_N` | ✓ |
+| unit (mass) | `1_lb` | `0.453592*_kg` | ✓ |
+| unit (constant) | `1_c` | `2.99792E8*_m/_s` | ✓ |
+| unit (any case) | `1_L` | `0.001*_m^3` | ✓ |
+| unit with a variable | `2_m*x` | `2.*x*_m` | ✓ |
+| unit ▶ | `1_m▶_ft` | `3.28084*_ft` | ✓ |
+| unit ▶ (speed) | `60_mph▶_kph` | `96.5606*_kph` | ✓ |
+| unit ▶ (area) | `2_m*3_m▶_ft^2` | `64.5835*_ft^2` | ✓ |
+| unit ▶ (temperature) | `100_°C▶_°F` | `212.*_°F` | ✓ |
+| tmpCnv | `tmpCnv(100_°C,_°F)` | `212.*_°F` | ✓ |
+| ΔtmpCnv | `ΔtmpCnv(10_°C,_°F)` | `18.*_°F` | ✓ |
+| units that don't add | `1_m+1_s` | `Error: Inconsistent units` | ✓ |
+| unit ▶ wrong dimension | `1_m▶_s` | `Error: Inconsistent units` | ✓ |

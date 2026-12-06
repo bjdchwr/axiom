@@ -3,6 +3,7 @@
 import { GIAC_RESERVED } from "./giac-reserved";
 import { bin, mapAst, num, sym, type Ast } from "../math/ast";
 import { EngineError } from "./format";
+import { isUnitName, unitToGiac } from "./units";
 
 /**
  * Calculator input (AST) → a Giac command string.
@@ -763,6 +764,7 @@ export function toGiac(a: Ast, s: Ctx): string {
     }
     case "sym":
       if (a.name === "") return "";
+      if (isUnitName(a.name)) return unitToGiac(a.name);
       return SYMS[a.name] ?? a.name;
     case "str":
       return JSON.stringify(a.v);
@@ -854,6 +856,8 @@ export function toGiac(a: Ast, s: Ctx): string {
 
 function postToGiac(op: string, a: Ast, s: Ctx): string {
   const x = toGiac(a, s);
+  // ▶_ft: the value as it is; evaluate() shows the answer in those units.
+  if (op.startsWith("▶_")) return x;
   switch (op) {
     case "!":
       return `(${x})!`;

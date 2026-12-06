@@ -4,6 +4,7 @@ import { mapAst, parse, sym, type Ast } from "../math/ast";
 import { canonical } from "./canonical";
 import { styled } from "./number-style";
 import { RENAME_OUT, userName, type Hint } from "./translate";
+import { hasUnitSymbols } from "./units";
 
 /**
  * Giac output → the AST of what the handheld would show.
@@ -724,6 +725,8 @@ function floats(a: Ast, digits: number, decimal: boolean, inExponent = false): A
       if (!/[.E]/.test(a.v) && !(decimal && !inExponent)) return a;
       return shownDecimal(a.v, digits);
     case "bin":
+      // A number times units is rounded once, when units.ts shows it (h is 6.62607E−34·…, not noise to drop).
+      if (a.op === "*" && a.a.k === "num" && hasUnitSymbols(a.b)) return { ...a, b: f(a.b) };
       return { ...a, a: f(a.a), b: f(a.b, a.op === "^") };
     case "neg": {
       const inner = f(a.a, inExponent);

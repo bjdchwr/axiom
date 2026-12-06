@@ -193,10 +193,17 @@ function letterStyles(row: Row, defined: ReadonlySet<string>): Style[] {
       const next = row[j];
       // Built-in names are upright; a user's own function stays italic.
       const builtin = BUILTINS.has(word.replace(/⁻¹$/, ""));
+      // A unit (_m, _°C) is upright, as in the handheld's answers; x_m is a variable.
+      const at = (k: number) => {
+        const m = row[k];
+        return m?.t === "ch" ? m.c : "";
+      };
+      const u = at(i - 1) === "°" ? i - 2 : i - 1;
+      const unit = at(u) === "_" && !isLetter(at(u - 1));
       const style: Style =
         next?.t === "group" && next.open === "(" && builtin
           ? "fn"
-          : UPRIGHT.has(word) || word.startsWith("▶")
+          : unit || UPRIGHT.has(word) || word.startsWith("▶")
             ? "up"
             : defined.has(word) || /^[cn]\d+$/.test(word) || word === "i"
               ? "def"
