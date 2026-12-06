@@ -67,7 +67,7 @@ import { classify as classifyConic, feature as conicFeature, type ConicFeature }
 import { parseTerms, SEQ_TERMS, seqDefinition, seqName, seqTermsCommand } from "./graphs/sequence";
 import { autoScale, fnName, marksAfterEdit, parNames, sameMark, relName, STANDARD, zoomed, type Mark, type Samples, type TraceStop } from "./graphs/model";
 import { Keypad } from "./keypad/keypad";
-import { keyFromEvent, type Key } from "./keys";
+import { keyFromEvent, typedKeys, type Key } from "./keys";
 import { comboOf, dialogToWizard, Extensions, reservedReason, withPacks } from "./extend";
 import { isReservedName, parse, type Ast } from "./math/ast";
 import { print } from "./math/print";
@@ -194,7 +194,7 @@ import * as prg from "./program/model";
  * be that much wider than the screen, with the slack left at one end.
  */
 const DEVICE_WIDTH =
-  "w-full max-w-136 [--cas-h:calc(100dvh-12.5rem)] [--cas-kp:calc(min(24rem,var(--cas-h)/2.1)+1.25rem)] lg:max-w-[calc(var(--cas-kp)+var(--cas-h)*4/3+var(--cas-pad,2.5rem))]";
+  "w-full max-w-136 [--cas-h:calc(100dvh-12.5rem)] [--cas-kp:calc(min(24rem,var(--cas-h)/2.1)+1.25rem)] lg:max-w-[calc(var(--cas-kp)+var(--cas-h)*4/3+var(--cas-pad,2.5rem))] sideways:max-w-none sideways:[--cas-h:calc(100dvh-6.75rem)]";
 
 /**
  * The last answer on the page, for ans when this visit has none yet (after a
@@ -397,6 +397,14 @@ export function CasApp() {
   const { trigger: haptic } = useWebHaptics();
   // A focus ring for keyboard focus only: clicking a key also focuses the calculator.
   const pointerFocus = useRef(false);
+  /** Phones and portrait tablets, where the keypad sits under the screen and goes compact. */
+  const narrow = useMedia("(max-width: 1023.98px)");
+  /** A touch screen, which can have no keyboard but its own on-screen one. */
+  const touch = useMedia("(pointer: coarse)");
+  /** The hidden text box that brings up a touch screen's own keyboard, and what's in it. */
+  const deviceKb = useRef<HTMLInputElement>(null);
+  const deviceKbText = useRef("");
+  const [deviceKbUp, setDeviceKbUp] = useState(false);
   const [keyboardFocus, setKeyboardFocus] = useState(false);
 
   // The handheld around the document: home screen, My Documents, the open file.
@@ -6454,6 +6462,11 @@ export function CasApp() {
         onMouseDown={(e) => {
           // A click in the Python editor keeps its own focus (and caret).
           if ((e.target as HTMLElement).closest("[data-py-editor], [data-prg-editor]")) return;
+          // With the device's keyboard up, a tap on the screen leaves it up.
+          if (document.activeElement === deviceKb.current) {
+            e.preventDefault();
+            return;
+          }
           pointerFocus.current = true;
           root.current?.focus({ preventScroll: true });
         }}
@@ -6464,9 +6477,9 @@ export function CasApp() {
         }}
         className={cn(
           // One device body. Phones and narrow windows: the screen over the
-          // keypad, like the handheld. Wide windows: the keypad beside a large
-          // screen, both sized to fit the window's height.
-          "rounded-[28px] border border-white/[0.07] bg-casBody p-[10px] shadow-[0_4px_24px_-4px_rgba(0,0,0,0.5),0_40px_80px_-32px_rgba(0,0,0,0.8),inset_0_1px_0_0_rgba(255,255,255,0.06)] outline-hidden lg:flex lg:flex-row-reverse lg:items-center lg:gap-5 lg:p-5",
+          // keypad, like the handheld. Wide windows and phones on their side: the
+          // keypad beside a large screen, both sized to fit the window's height.
+          "rounded-[28px] border border-white/[0.07] bg-casBody p-[10px] shadow-[0_4px_24px_-4px_rgba(0,0,0,0.5),0_40px_80px_-32px_rgba(0,0,0,0.8),inset_0_1px_0_0_rgba(255,255,255,0.06)] outline-hidden lg:flex lg:flex-row-reverse lg:items-center lg:gap-5 lg:p-5 sideways:flex sideways:flex-row-reverse sideways:items-start sideways:gap-3",
           look.body,
           keyboardFocus && "ring-2 ring-focus ring-offset-4 ring-offset-bg",
         )}
@@ -6489,7 +6502,7 @@ export function CasApp() {
             ref={screenBox}
             data-cas-screen
             className={cn(
-              "sticky top-2 z-10 overflow-hidden rounded-[4px] ring-1 ring-black lg:static lg:min-w-0 lg:max-w-[calc(var(--cas-h)*4/3)] lg:flex-1 [@media(max-height:499px)]:static",
+              "sticky top-2 z-10 overflow-hidden rounded-[4px] ring-1 ring-black lg:static lg:min-w-0 lg:max-w-[calc(var(--cas-h)*4/3)] lg:flex-1 [@media(max-height:499px)]:static sideways:w-[calc(var(--cas-h)*4/3)] sideways:shrink-0",
               look.screen,
               look.screenBox,
             )}
@@ -6857,9 +6870,63 @@ export function CasApp() {
             )}
           </div>
           {/* Show Keypad off hides it on large screens only: a phone has no other way to type. */}
-          <div className={cn("@container lg:w-[min(24rem,calc(var(--cas-h)/2.1))] lg:shrink-0", !setup.showKeypad && "lg:hidden", look.keys)}>
-            <Keypad {...keypadProps} />
+          {/* A phone on its side: the keypad takes the width the screen leaves, and scrolls within the screen's height. */}
+          <div
+            className={cn(
+              "@container lg:w-[min(24rem,calc(var(--cas-h)/2.1))] lg:shrink-0 sideways:max-h-[var(--cas-h)] sideways:min-w-0 sideways:flex-1 sideways:overflow-y-auto sideways:[&>[role=group]]:mt-0",
+              !setup.showKeypad && "lg:hidden",
+              look.keys,
+            )}
+          >
+            <Keypad
+              {...keypadProps}
+              compact={narrow}
+              {...(touch
+                ? {
+                    deviceKeyboard: deviceKbUp,
+                    onDeviceKeyboard: () => {
+                      pointerFocus.current = true;
+                      if (document.activeElement === deviceKb.current) root.current?.focus({ preventScroll: true });
+                      else deviceKb.current?.focus({ preventScroll: true });
+                    },
+                  }
+                : {})}
+            />
           </div>
+          {/* The device keyboard's text box: its keys reach onKeyDown like a real keyboard's; what arrives only as text
+              (Android's keyboards) is replayed as keys. 16px so iOS doesn't zoom in on it. */}
+          {touch && (
+            <input
+              ref={deviceKb}
+              aria-hidden
+              tabIndex={-1}
+              type="text"
+              autoCapitalize="off"
+              autoCorrect="off"
+              autoComplete="off"
+              spellCheck={false}
+              enterKeyHint="enter"
+              className="pointer-events-none fixed left-0 top-0 h-px w-px text-[16px] opacity-0"
+              onFocus={() => setDeviceKbUp(true)}
+              onBlur={(e) => {
+                setDeviceKbUp(false);
+                e.currentTarget.value = deviceKbText.current = "";
+              }}
+              onInput={(e) => {
+                const el = e.currentTarget;
+                const ks = typedKeys(deviceKbText.current, el.value);
+                deviceKbText.current = el.value;
+                // A word being composed stays in the box until it's done, so the keyboard can keep changing it.
+                if (!(e.nativeEvent as InputEvent).isComposing) el.value = deviceKbText.current = "";
+                if (!ks.length) return;
+                tapped(ks);
+                handleKeys(ks);
+              }}
+              onCompositionEnd={(e) => {
+                e.currentTarget.value = deviceKbText.current = "";
+              }}
+            />
+          )}
         </DefinedNames.Provider>
       </div>
       </motion.div>
@@ -7095,6 +7162,18 @@ const geoOfGraph = (g: GraphsPage): GeometryPage => ({
   traceErased: g.geo?.traceErased,
   pinned: g.geo?.pinned,
 });
+
+/** Whether a media query matches, kept up to date. */
+function useMedia(query: string): boolean {
+  return useSyncExternalStore(
+    (changed) => {
+      const m = window.matchMedia(query);
+      m.addEventListener("change", changed);
+      return () => m.removeEventListener("change", changed);
+    },
+    () => window.matchMedia(query).matches,
+  );
+}
 
 const PAGE_APPS: Record<Page["kind"], string> = {
   calculator: "Calculator",

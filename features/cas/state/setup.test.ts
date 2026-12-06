@@ -54,6 +54,12 @@ describe("loadSetup", () => {
   it("is the default with nothing saved", () => {
     expect(loadSetup()).toEqual(DEFAULT_SETUP);
   });
+
+  it("starts a phone on the QWERTY keypad, until a layout is saved", () => {
+    expect(loadSetup(true).keypad).toBe("QWERTY");
+    store.set("axiom.setup", JSON.stringify({ keypad: "ABC" }));
+    expect(loadSetup(true).keypad).toBe("ABC");
+  });
 });
 
 describe("docDefaults", () => {

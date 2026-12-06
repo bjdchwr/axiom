@@ -50,9 +50,16 @@ export const SETUP_OPTIONS = {
 
 const pick = <T extends string>(options: readonly T[], v: string | undefined, fallback: T): T => (options.includes(v as T) ? (v as T) : fallback);
 
-/** The saved setup, with Axiom's newer settings filled in for a setup saved before they existed. */
-export function loadSetup(): Setup {
-  return { ...DEFAULT_SETUP, ...pref<Partial<Setup>>("setup", {}) };
+/** A phone: a touch screen whose shorter side is under 600px, either way up (an iPad's is 744 or more). */
+const PHONE = "(pointer: coarse) and (max-width: 599.98px), (pointer: coarse) and (max-height: 599.98px)";
+
+/**
+ * The saved setup, with Axiom's newer settings filled in for a setup saved
+ * before they existed. A phone starts on the QWERTY keypad, as its own
+ * keyboard is, until the student picks a layout.
+ */
+export function loadSetup(phone = typeof window !== "undefined" && window.matchMedia?.(PHONE).matches): Setup {
+  return { ...DEFAULT_SETUP, ...(phone ? { keypad: "QWERTY" as const } : {}), ...pref<Partial<Setup>>("setup", {}) };
 }
 
 /**

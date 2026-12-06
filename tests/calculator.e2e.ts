@@ -125,4 +125,39 @@ describe("calculator", () => {
 
     await expect(screen.getByRole("status")).toHaveText("1_m▶_ft. Result: 3.28084*_ft");
   });
+
+  test("fits the whole keypad on a phone's screen, letters and enter included", async ({ app, screen, browser }) => {
+    await browser.setViewport({ width: 390, height: 844 });
+    await openCalculator(app, screen);
+    const keys = screen.getByRole("group", "Keypad");
+
+    await keys.getByRole("button", "Up").waitFor();
+
+    await expect(keys.getByRole("button", "z")).toBeInViewport();
+    await expect(keys.getByRole("button", /^enter/)).toBeInViewport();
+  });
+
+  test("puts the keypad beside the screen on a phone on its side, enter in view", async ({ app, screen, browser }) => {
+    await browser.setViewport({ width: 844, height: 390 });
+    await openCalculator(app, screen);
+    const keys = screen.getByRole("group", "Keypad");
+
+    await keys.getByRole("button", "Up").waitFor();
+
+    await expect(keys.getByRole("button", /^enter/)).toBeInViewport();
+  });
+
+  test("goes back a page with ctrl and the phone keypad's left arrow", async ({ app, screen, browser }) => {
+    await browser.setViewport({ width: 390, height: 844 });
+    await openCalculator(app, screen);
+    const keys = screen.getByRole("group", "Keypad");
+    await screen.getByRole("application", "CAS calculator").press("Control+i");
+    await screen.getByRole("menuitem", /Calculator/).tap();
+    await expect(screen.getByRole("status")).toHaveText("Page 1.2, Calculator");
+
+    await keys.getByRole("button", /^ctrl/).tap();
+    await keys.getByRole("button", /^Left/).tap();
+
+    await expect(screen.getByRole("status")).toHaveText("Page 1.1, Calculator");
+  });
 });

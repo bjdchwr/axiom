@@ -132,3 +132,18 @@ export function keyFromEvent(e: KeyboardEvent | ReactKeyboardEvent): Key | null 
   if (e.key.length === 1 && !e.altKey) return { k: "char", c: e.key };
   return null;
 }
+
+/**
+ * What a phone's or tablet's own keyboard typed, from its hidden text box
+ * going from `was` to `now`. Android's keyboards often send no key events,
+ * only the box's new text (a word grows as it's composed, or is swapped for
+ * a suggestion), so the change is replayed as dels, then the new characters.
+ */
+export function typedKeys(was: string, now: string): Key[] {
+  const a = [...was];
+  const b = [...now];
+  let same = 0;
+  while (same < a.length && same < b.length && a[same] === b[same]) same++;
+  const dels: Key[] = a.slice(same).map(() => ({ k: "backspace" }));
+  return [...dels, ...b.slice(same).map((c): Key => (c === "\n" ? { k: "enter" } : { k: "char", c }))];
+}
