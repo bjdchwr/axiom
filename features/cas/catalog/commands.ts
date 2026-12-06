@@ -116,6 +116,7 @@ const LIST: CatalogEntry[] = [
   E("det(", "det(square matrix)"),
   E("diag(", "diag(list) or diag(matrix)"),
   E("dim(", "dim(list) or dim(matrix)"),
+  E("domain(", "domain(expression, variable)"),
   E("dominantTerm(", "dominantTerm(expression, variable)"),
   E("dotP(", "dotP(vector, vector)"),
   E("eff(", "eff(nominal rate %, compounds a year)"),

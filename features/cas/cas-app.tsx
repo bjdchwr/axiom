@@ -39,7 +39,7 @@ import { deletePage, deleteProblem, movePage, renameProblem } from "./state/page
 import { LayoutFrame } from "./screen/layout-frame";
 import { PageSorter } from "./screen/page-sorter";
 import { libraryDefinition, loadLibraries } from "./files/library";
-import { DEFAULT_SETTINGS, evaluate, type Settings } from "./engine/evaluate";
+import { DEFAULT_SETTINGS, evaluate, withAnswer, type Settings } from "./engine/evaluate";
 import type { ProgramIO } from "./engine/eval-program";
 import { formatFloat, unrounded } from "./engine/format";
 import { analyze } from "./graphs/analyze";
@@ -1121,7 +1121,8 @@ export function CasApp() {
       busy.current = true;
       const text = rowToLinear(p.edit.row);
       try {
-        const res = await evaluate(text, e.giac, { settings, ans: lastAns.current ?? shownAnswer(p), approx, io: programIO });
+        const ans = lastAns.current ?? shownAnswer(p);
+        const res = await evaluate(text, e.giac, { settings, ans, approx, io: programIO });
         if (!res.ok) {
           setError(res.error);
           return;
@@ -1138,10 +1139,12 @@ export function CasApp() {
         }
         lastAns.current = res.output;
         const full = print(unrounded(res.output));
+        // The history shows the answer where ans was typed, as the handheld does.
+        const shown = /\bans\b/i.test(text) ? withAnswer(res.input, ans) : res.input;
         const entry = {
           id: newId(),
-          input: astToRow(res.input),
-          inputText: text,
+          input: astToRow(shown),
+          inputText: shown === res.input ? text : print(shown),
           output: astToRow(res.output),
           outputText: res.outputText,
           ...(full !== print(res.output) ? { ansText: full } : {}),

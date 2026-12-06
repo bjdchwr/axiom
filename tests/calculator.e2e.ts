@@ -85,4 +85,33 @@ describe("calculator", () => {
       "9 Functions & Programs",
     ]);
   });
+
+  test("a leading minus works on the last answer, shown in place of ans", async ({ app, screen }) => {
+    await openCalculator(app, screen);
+    const calculator = screen.getByRole("application", "CAS calculator");
+
+    for (const k of ["x", "+", "1", "Enter", "-", "x", "Enter"]) await calculator.press(k);
+
+    await expect(screen.getByRole("status")).toHaveText("x+1-x. Result: 1");
+  });
+
+  test("solves for a variable that holds a list, as its own", async ({ app, screen }) => {
+    await openCalculator(app, screen);
+    const calculator = screen.getByRole("application", "CAS calculator");
+
+    for (const line of ["{1,2}->x", "6-2x->f(x)", "solve(f(x)=-4,x)"]) {
+      for (const k of line) await calculator.press(k);
+      await calculator.press("Enter");
+    }
+
+    await expect(screen.getByRole("status")).toHaveText("solve(f(x)=-4,x). Result: x=5");
+  });
+
+  test("lists domain( in the Catalog", async ({ app, screen }) => {
+    await openCalculator(app, screen);
+
+    await screen.getByRole("group", "Keypad").getByRole("button", /^Catalog/).tap();
+
+    await expect(screen.getByRole("dialog", "Catalog").getByRole("option", "domain(")).toBeVisible();
+  });
 });

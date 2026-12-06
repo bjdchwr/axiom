@@ -249,7 +249,7 @@ const MAIN: Row[] = [
     mid: [
       num("0"),
       num(".", { alt: "capture", ctrl: null }),
-      key("(−)", "negative", { k: "char", c: "-" }, { tone: "num", ctrl: { k: "text", text: "ans" }, alt: "ans", kbd: "-. The last answer is typed ans" }),
+      key("(−)", "negative", { k: "char", c: "-", neg: true }, { tone: "num", ctrl: { k: "text", text: "ans" }, alt: "ans", kbd: "-. The last answer is typed ans" }),
     ],
     right: key("enter", "enter", { k: "enter" }, { ctrl: { k: "approx" }, alt: "≈", kbd: "Enter. Decimal answer: Ctrl Enter" }),
   },

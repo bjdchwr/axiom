@@ -47,6 +47,9 @@
 
 - **A variable holding a value no longer breaks the solvers:** with `{1,2}→x` (a list in x, from a Lists & Spreadsheet column or a store), `6−2x→f(x)` then `solve(f(x)=−4,x)` gave `false`; it is now `x=5`, as on the handheld. solve, cSolve, nSolve, zeros, cZeros, fMin, fMax, nfMin, nfMax, polyRoots and cPolyRoots keep their variable as their own, and the commands that take a variable (factor, expand, tangentLine, taylor …) work in it and then put its value in, as `d()` already did (with `3→x`, `factor(x^2−4,x)` is 5 and `taylor(sin(x),x,3)` is −3/2). These used to stop with "Expected a variable name" (`storedVariables` in `engine/evaluate.ts`).
 - **nSolve breaks a tie towards the positive root:** `nSolve(x^2=4,x)` is 2. and `nSolve(cos(x)=0,x)` is 1.5708, as on the handheld (were −2. and −1.5708; `engine/format.ts`).
+- **Subtraction on an empty entry line works on the last answer:** x+1, Enter, then −x reads `ans−x` and gives 1, from the keypad's − or the keyboard's -, as in the handheld's computer software; the history shows the entry with the answer in place of ans (`x+1−x`). Only the negation key (−) starts a negative number (`calculator/calc-keys.ts`, `neg` on the char key in `keys.ts`). Before, a leading minus was always a negative number.
+- **domain( is in the Catalog** (it was missing from the A–Z list, though the engine had it; `catalog/commands.ts`).
+- **Brackets round one line stay at text height however deeply they nest:** in `solve(f(x)=−4,x)` the outer pair was taller than f(x)'s; brackets round a fraction or other tall content still clear it (`Grouped` in `math/render.tsx`).
 
 ### Under the hood
 

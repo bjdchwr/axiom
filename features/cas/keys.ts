@@ -9,7 +9,8 @@ import type { TemplateId } from "./menus/types";
  * drift apart.
  */
 export type Key =
-  | { k: "char"; c: string }
+  /** neg: the keypad's negation key (−), which types the same minus as subtraction but never brings in ans. */
+  | { k: "char"; c: string; neg?: true }
   | { k: "text"; text: string }
   | { k: "template"; id: TemplateId }
   | { k: "enter" }

@@ -207,8 +207,8 @@ function namesAns(a: Ast): boolean {
   return found;
 }
 
-/** The last answer put in where ans is named. */
-const withAnswer = (a: Ast, ans: Ast | undefined): Ast => (ans ? mapAst(a, (x) => (isAns(x) ? ans : x)) : a);
+/** The last answer put in where ans is named; the history shows the entry this way too (x+1, then −x reads x+1−x). */
+export const withAnswer = (a: Ast, ans: Ast | undefined): Ast => (ans ? mapAst(a, (x) => (isAns(x) ? ans : x)) : a);
 
 /** Commands that rewrite an expression's form without changing its value. */
 const FORM_COMMANDS = new Set(["factor", "cFactor", "expand", "comDenom", "propFrac", "tExpand", "tCollect"]);
