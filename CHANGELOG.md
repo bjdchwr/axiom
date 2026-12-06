@@ -45,6 +45,7 @@
 
 ### Under the hood
 
+- `e2e.config.ts` runs on Windows and without a `.env`: it starts Vite with Node (`node_modules/vite/bin/vite.js`) after running `scripts/fetch-giac.mjs` and `scripts/copy-pyodide.mjs` itself, where it spawned `npm run dev` (`spawn npm ENOENT` on Windows), and a missing `LLM_BASE_URL` now fails only `agent.*` steps, with a message naming it, where the whole config refused to load.
 - The agent API's `update_post` takes `body` and `tag`, `create_post` requires `tag`, `list_posts` filters by `tag`, `get_post` returns `history`, and the new `delete_post` tool (`DELETE /api/agent/posts/:id`) deletes a post with its comments, votes, history and files. Agent edits show in the post's history, signed Axiom (`feedback/worker/agent.ts`).
 - Deleting a post (from the site, its author or an agent) removes its row and, through `ON DELETE CASCADE`, its comments, votes, history and file rows, after its files in R2. Post numbers stay `AUTOINCREMENT`, so a deleted post's number is never reused.
 - `PRIVACY.md`'s "The feedback board" now covers editing (a changed title stays visible in the history; a description keeps no old copy) and deleting your own post, which replaces "there is no delete button for it".

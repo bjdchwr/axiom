@@ -335,7 +335,7 @@ WebMCP picks it up automatically.
 
 ## End-to-end tests
 
-`tests/*.e2e.ts` drive the real app in Chromium through [e2e](https://e2e.com), set up in `e2e.config.ts` (which starts `npm run dev` itself on a free port). They cover what only the browser can prove; the pure logic keeps its `*.test.ts` beside the code.
+`tests/*.e2e.ts` drive the real app in Chromium through [e2e](https://e2e.com), set up in `e2e.config.ts` (which runs `predev`'s two scripts, then starts Vite itself with Node on a free port, so it works on Windows too). They cover what only the browser can prove; the pure logic keeps its `*.test.ts` beside the code.
 
 **Run only what your change touches.** A file costs about 5–15 s, the app boots once:
 
@@ -361,7 +361,7 @@ One test while fixing it: `npx e2e run tests/calculator.e2e.ts:14` (the line its
 
 - **Shape:** arrange → act → assert, one behaviour and one goal per test, its title naming the outcome, every `expect` at the end. Reuse `tests/helpers.ts` (`openCalculator`, `openGraphs`) instead of repeating setup, and name locators you use twice in a `const`.
 - **Locators:** roles and accessible names, as the docs say. The live region `screen.getByRole('status')` holds the last result ("2+2. Result: 4") and page changes ("Page 1.2, Graphs"); menus are `menu`/`menuitem`, dialogs `dialog`. Keypad keys are in the group "Keypad" and their accessible names carry the ctrl/shift meaning ("plus; shift: integral"), so match those with a RegExp (`/^plus/`); e2e matches names exactly otherwise.
-- **The model:** `agent.act('…')` takes a goal in words and lets a model work the screen. `e2e.config.ts` reads its endpoint from `LLM_BASE_URL` and its key from `LLM_API_KEY`, both in `.env` (copy `.env.example`; `.env` is never committed). There is no default endpoint: without `LLM_BASE_URL` the config won't load. Model tests carry the `agent` tag (`--exclude-tag agent` leaves them out) because they need the key and cost tokens; a passing check after an `act` records it in `.e2e/cache/`, so later runs replay it with no model call.
+- **The model:** `agent.act('…')` takes a goal in words and lets a model work the screen. `e2e.config.ts` reads its endpoint from `LLM_BASE_URL` and its key from `LLM_API_KEY`, both in `.env` (copy `.env.example`; `.env` is never committed). There is no default endpoint, and none is needed for the rest: without `LLM_BASE_URL` every other test runs, and an `agent.*` step fails saying `LLM_BASE_URL` is missing. Model tests carry the `agent` tag (`--exclude-tag agent` leaves them out) because they need the key and cost tokens; a passing check after an `act` records it in `.e2e/cache/`, so later runs replay it with no model call.
 - **Debugging:** read `.e2e/results/<test>/trace.md` first; `.e2e/` is the runner's output, never edit it. `--headed` watches a run, `--no-cache` rules out a stale replay.
 - **Driving it live:** `.mcp.json` registers `npx e2e mcp` (and so does `opencode.json`), so coding agents can open the app, inspect the screen, try locators and record test lines before writing a test. Read `.agents/skills/e2e/SKILL.md` before writing or running any of it; it names the one reference (setup, writing-tests, agent, running, debugging, mcp, explore, bug-bash) each job needs.
 
