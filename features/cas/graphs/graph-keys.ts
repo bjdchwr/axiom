@@ -5,7 +5,7 @@ import { parse } from "../math/ast";
 import * as E from "../math/editor";
 import { astToRow, chars, rowToLinear } from "../math/tree";
 import type { GraphsPage } from "../state/document";
-import { autoScale, type AnalyzeKind } from "./model";
+import { autoScale, type AnalyzeKind, type TraceStop } from "./model";
 
 /**
  * The Graphs page's response to a key. Defining a function and finishing an
@@ -172,6 +172,7 @@ export function graphKey(
           const at = Math.max(par.tmin, Math.min(par.tmax, c.at + (sign * (par.tmax - par.tmin)) / 68));
           return done({ tool: { ...tool, curve: { ...c, at } } });
         }
+        if (tool.kind === "trace" && !tool.all) return done({ tool: { ...tool, ...traceMove(tool, sign, step) } });
         const x = tool.x + sign * step;
         // Moving the bound while choosing a graph takes the highlighted one.
         if (tool.kind === "bounds" && tool.stage === "graph") return done({ tool: { ...tool, stage: "lower", x } });
@@ -396,6 +397,23 @@ function zoomBoxKey(p: GraphsPage, key: Key): GraphsPage {
     default:
       return p;
   }
+}
+
+/**
+ * One arrow press of Graph Trace on a function. It moves a step, but stops at
+ * a zero, minimum, maximum or the y-intercept it would pass, as the handheld
+ * does; the next press goes back to the steps it was on (x²−4 from 0 by 0.3:
+ * …, 1.8, then 2 (zero), then 2.1).
+ */
+export function traceMove(tool: { x: number; stops?: TraceStop[]; off?: number }, sign: 1 | -1, step: number): { x: number; off?: number } {
+  const eps = 1e-9 * Math.max(1, Math.abs(step));
+  const base = tool.off ?? tool.x;
+  let next = sign * (base - tool.x) > eps ? base : base + sign * step;
+  while (sign * (next - tool.x) <= eps) next += sign * step;
+  const passed = (tool.stops ?? []).filter((s) => sign * (s.x - tool.x) > eps && sign * (next - s.x) > eps);
+  if (!passed.length) return { x: next, off: undefined };
+  const stop = passed.reduce((p, q) => (Math.abs(q.x - tool.x) < Math.abs(p.x - tool.x) ? q : p));
+  return { x: stop.x, off: next - sign * step };
 }
 
 /** How far one arrow press moves the trace along a relation's curve (0.076 on the standard window). */

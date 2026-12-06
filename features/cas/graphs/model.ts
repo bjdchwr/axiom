@@ -10,6 +10,13 @@ export type GraphWindow = { xmin: number; xmax: number; ymin: number; ymax: numb
 /** The handheld's standard window (the screen is wider than it is tall). */
 export const STANDARD: GraphWindow = { xmin: -10, xmax: 10, ymin: -20 / 3, ymax: 20 / 3, xscl: 1, yscl: 1 };
 
+/** A place Graph Trace stops at, with the name the handheld gives it. */
+export type TraceStop = { x: number; label: "zero" | "minimum" | "maximum" | "y-intercept" };
+
+/** The stop Graph Trace is on, if it's on one. */
+export const stopAt = (tool: { x: number; stops?: TraceStop[] }): TraceStop | undefined =>
+  tool.stops?.find((s) => Math.abs(s.x - tool.x) <= 1e-9 * Math.max(1, Math.abs(s.x)));
+
 export type AnalyzeKind = "zero" | "min" | "max" | "inflection" | "integral" | "intersection" | "bounded";
 
 export type Tool =
@@ -18,7 +25,11 @@ export type Tool =
    * `at` is the distance along the relation's curve, or t. NaN until the page
    * puts it at the curve's starting point.
    */
-  | { kind: "trace"; fn: number; x: number; curve?: { kind: "rel" | "par"; n: number; at: number }; all?: boolean }
+  /**
+   * stops: the traced function's zeros, extrema and y-intercept, which an arrow press stops at
+   * (analyze.ts traceStops); off: the step the trace was on when it stopped, which it goes back to.
+   */
+  | { kind: "trace"; fn: number; x: number; curve?: { kind: "rel" | "par"; n: number; at: number }; all?: boolean; stops?: TraceStop[]; off?: number }
   /**
    * An Analyze Graph tool. With two or more graphs it starts at "graph": the
    * student clicks the graph to search (or picks it with ↑/↓ and Enter), then

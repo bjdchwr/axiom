@@ -23,6 +23,7 @@ import {
   sampleGrid,
   sampleParametric,
   slopeAt,
+  traceStops,
   valueAt,
   type ParSamples,
   type RelGrid,
@@ -31,7 +32,7 @@ import { formatFloat } from "../engine/format";
 import { SliderView } from "./sliders";
 import { decimalsFor, dragShape, grab, shapeAt, shapeOf, shapeText, type Grab, type Shape } from "./manipulate";
 import { dashPattern, NAMED_COLOURS, weightFactor } from "./colours";
-import { autoScale, deName, fmt3, fnName, pageDigits, parNames, placePointLabels, relName, type GraphWindow, type Samples } from "./model";
+import { autoScale, deName, fmt3, fnName, pageDigits, parNames, placePointLabels, relName, stopAt, type GraphWindow, type Samples, type TraceStop } from "./model";
 import { graphSaid } from "../a11y";
 import { parseTerms, SEQ_TERMS, seqName, seqTermsCommand } from "./sequence";
 import type { Highlight } from "../screen/highlights";
@@ -73,6 +74,7 @@ export function GraphsApp({
   onSamples,
   onWindow,
   onToolX,
+  onTraceStops,
   onBox,
   onMathDraw,
   onPick,
@@ -101,6 +103,8 @@ export function GraphsApp({
   onWindow: (w: GraphWindow) => void;
   /** The mouse moved a trace point or a bound. */
   onToolX: (x: number) => void;
+  /** Graph Trace on function fn: where it stops (its zeros, extrema and y-intercept in the window). */
+  onTraceStops?: (fn: number, stops: TraceStop[]) => void;
   /** MathDraw: a finished stroke, in graph units. */
   onMathDraw?: (pts: [number, number][]) => void;
   /** A click on a graph (its number) or on empty space (null). */
@@ -416,6 +420,19 @@ export function GraphsApp({
       cancelled = true;
     };
   }, [giac, tool, curve, page.id]);
+
+  // Graph Trace's stops on the traced function, found again when the curves or the window change.
+  const traceFn = tool?.kind === "trace" && !tool.all && !curve ? tool.fn : null;
+  useEffect(() => {
+    if (!giac || traceFn === null || !onTraceStops) return;
+    let cancelled = false;
+    void traceStops(giac, fnName(page.id, traceFn), w).then((stops) => {
+      if (!cancelled) onTraceStops(traceFn, stops);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [giac, traceFn, samples, w, page.id, onTraceStops]);
 
   // Mouse: drag the background to pan, wheel to zoom about the pointer. With a
   // tool running, the trace point or bound follows the pointer and a click
@@ -1213,9 +1230,19 @@ function ToolOverlay({
       </>
     );
   }
+  // At a zero, minimum, maximum or the y-intercept, the trace says so beside its mark.
+  const stop = tool.kind === "trace" ? stopAt(tool) : undefined;
   return (
     <>
       {Number.isFinite(y) && <TraceMark x={px(tool.x)} y={py(y)} colour={colour} fs={fs} />}
+      {stop && Number.isFinite(y) && (
+        <div
+          className="pointer-events-none absolute whitespace-nowrap border border-casInk bg-casScreen px-[0.6cqw] font-casui text-casInk"
+          style={{ left: px(tool.x) + fs * 0.9, top: py(y) - fs * 1.2, fontSize: fs * 0.9 }}
+        >
+          {stop.label}
+        </div>
+      )}
       <div
         className="absolute bottom-[1.2cqw] right-[1.6cqw] whitespace-nowrap"
         style={{ color: colour, fontSize: fs * 1.1 }}

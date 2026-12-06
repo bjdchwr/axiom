@@ -60,12 +60,12 @@ import {
   type GraphEffect,
 } from "./graphs/graph-keys";
 import { FunctionTable, GraphsApp, graphFunctions, type TableFn } from "./graphs/graphs-app";
-import { deDefinition, pageDefinitions, polarXY } from "./graphs/definitions";
+import { deDefinition, fnBody, pageDefinitions, polarXY } from "./graphs/definitions";
 import { recognise } from "./graphs/mathdraw";
 import { Graph3D, surfaceName } from "./graphs/graph3d";
 import { classify as classifyConic, feature as conicFeature, type ConicFeature } from "./graphs/conics";
 import { parseTerms, SEQ_TERMS, seqDefinition, seqName, seqTermsCommand } from "./graphs/sequence";
-import { autoScale, fnName, marksAfterEdit, parNames, sameMark, relName, STANDARD, zoomed, type Mark, type Samples } from "./graphs/model";
+import { autoScale, fnName, marksAfterEdit, parNames, sameMark, relName, STANDARD, zoomed, type Mark, type Samples, type TraceStop } from "./graphs/model";
 import { Keypad } from "./keypad/keypad";
 import { keyFromEvent, type Key } from "./keys";
 import { comboOf, dialogToWizard, Extensions, reservedReason, withPacks } from "./extend";
@@ -1167,7 +1167,7 @@ export function CasApp() {
           }
           for (const pg of doc.pages)
             if (pg.kind === "graphs") {
-              const own = `${fnName(pg.id, n)}(x):=${translate(parse(text), settings).giac}`;
+              const own = `${fnName(pg.id, n)}(x):=${fnBody(text, settings)}`;
               await e.giac(own);
               e.remember(own);
             }
@@ -1200,8 +1200,14 @@ export function CasApp() {
         const t = g.tool;
         if (!t) return g;
         if (t.kind === "trace" && t.curve) return { ...g, tool: { ...t, curve: { ...t.curve, at: x } } };
-        return { ...g, tool: { ...t, x } };
+        // A trace moved by hand starts its steps from there.
+        return { ...g, tool: t.kind === "trace" ? { ...t, x, off: undefined } : { ...t, x } };
       }),
+    [setGraphs],
+  );
+  const onTraceStops = useCallback(
+    (fn: number, stops: TraceStop[]) =>
+      setGraphs((g) => (g.tool?.kind === "trace" && g.tool.fn === fn && JSON.stringify(g.tool.stops) !== JSON.stringify(stops) ? { ...g, tool: { ...g.tool, stops } } : g)),
     [setGraphs],
   );
 
@@ -1355,7 +1361,7 @@ export function CasApp() {
           setDefined(definedNames(e.saved));
         }
         // This page's own copy, so other pages' f1 never changes its curve.
-        const own = `${fnName(p.id, n)}(x):=${translate(parse(text), settings).giac}`;
+        const own = `${fnName(p.id, n)}(x):=${fnBody(text, settings)}`;
         await e.giac(own);
         e.remember(own);
         say(`Plotted f${n}(x)=${text}`);
@@ -4375,7 +4381,7 @@ export function CasApp() {
         if (!home || home.kind !== "graphs" || !expr) return;
         void (async () => {
           try {
-            const def = `${fnName(home.id, n)}(x):=${translate(parse(expr), settings).giac}`;
+            const def = `${fnName(home.id, n)}(x):=${fnBody(expr, settings)}`;
             await engine.current?.giac(def);
             engine.current?.remember(def);
           } catch {
@@ -6710,6 +6716,7 @@ export function CasApp() {
                   onSamples={(s) => (samples.current = s)}
                   onWindow={(window) => setGraphs((g) => ({ ...g, window }))}
                   onToolX={onToolX}
+                  onTraceStops={onTraceStops}
                   onPick={(n) => setGraphs((g) => (g.pick === (n ?? undefined) ? g : { ...g, pick: n ?? undefined }))}
                   onShape={(n, text) => void runGraphEffect(page, { define: { n, text } })}
                   degrees={settings.angle === "deg"}

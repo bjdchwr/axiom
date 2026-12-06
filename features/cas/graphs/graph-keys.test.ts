@@ -2,7 +2,7 @@
 import { describe, expect, it } from "vitest";
 import type { Key } from "../keys";
 import { newPage, type GraphsPage } from "../state/document";
-import { graphKey } from "./graph-keys";
+import { graphKey, traceMove } from "./graph-keys";
 import { STANDARD } from "./model";
 
 const graphs = () => newPage("graphs") as GraphsPage;
@@ -22,5 +22,19 @@ describe("Graphs keys", () => {
   it("ctrl+T toggles the table", () => {
     const g = graphs();
     expect(graphKey(g, { k: "table" }).page.table).toBe(!g.table);
+  });
+});
+
+describe("Graph Trace stops", () => {
+  const stops = [{ x: 2, label: "zero" as const }];
+  it("stops at a zero it would step over, then goes back to its own steps", () => {
+    const at = traceMove({ x: 1.8, stops }, 1, 0.3);
+    expect(at.x).toBe(2);
+    expect(traceMove({ ...at, stops }, 1, 0.3).x).toBeCloseTo(2.1);
+    expect(traceMove({ ...at, stops }, -1, 0.3).x).toBeCloseTo(1.8);
+  });
+  it("lands on a stop that sits on a step without stopping twice", () => {
+    const at = traceMove({ x: -0.3, stops: [{ x: 0, label: "y-intercept" }] }, 1, 0.3);
+    expect(at).toEqual({ x: 0, off: undefined });
   });
 });

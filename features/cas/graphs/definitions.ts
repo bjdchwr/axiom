@@ -1,13 +1,23 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 /** A Graphs page's curves as engine definitions, each page with its own names (graphs/model.ts). */
 import type { Settings } from "../engine/evaluate";
-import { translate } from "../engine/translate";
+import { handheldForms, translate } from "../engine/translate";
 import { mapAst, parse, sym } from "../math/ast";
 import { print } from "../math/print";
 import type { GraphsPage } from "../state/document";
 import { deName, fnName, parNames, relName } from "./model";
 import { seqDefinition } from "./sequence";
 import { surfaceName } from "./graph3d";
+
+/**
+ * A function's text as the body of its engine definition. A condition after |
+ * restricts the domain, as Define does (x²|0≤x≤3 is drawn only from 0 to 3);
+ * k=… after it puts k's value in.
+ */
+export function fnBody(text: string, settings: Settings): string {
+  const d = handheldForms({ k: "define", lhs: { k: "call", f: "f", args: [sym("x")] }, rhs: parse(text) });
+  return translate(d.k === "define" ? d.rhs : d, settings).giac;
+}
 
 /**
  * The engine definitions that give one Graphs page its own copies of its
@@ -19,7 +29,7 @@ export function pageDefinitions(page: GraphsPage, settings: Settings): string[] 
   const out: string[] = [];
   for (const f of page.functions) {
     try {
-      out.push(`${fnName(page.id, f.n)}(x):=${t(f.text)}`);
+      out.push(`${fnName(page.id, f.n)}(x):=${fnBody(f.text, settings)}`);
     } catch {
       // A function that no longer parses just isn't drawn.
     }

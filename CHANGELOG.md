@@ -42,6 +42,7 @@
 - **Authors can edit and delete their own posts** on the feedback board: **Edit** beside the title opens the title, tag and description (it replaces Axiom's Edit title, which now edits all three too), until Axiom closes the post; **Delete post** beside Copy link, until Axiom puts it on the roadmap or closes it (`changePost` and `removePost` in `feedback/worker/writes.ts`, `PATCH`/`DELETE /api/posts/:id`).
 - **A post's history in its discussion,** as GitHub shows an issue's events: each change of status, title, description or tag, by its author, Axiom on the site or the roadmap, or an agent, sits between the comments with who made it and when ("Axiom changed the status from Open to Planned"). A second change of the same thing by the same person within five minutes updates that entry, or removes it if it's undone (`foldEvent`). Stored in the new `events` table (`feedback/migrations/0002_tags_and_history.sql`, which also adds `posts.tag`).
 - **Drop files on a post or comment box** to attach them: "Drop your files here" covers the box while they're dragged over it, as Axiom does over its window (`DropZone`).
+- **Graph Trace stops at a graph's points of interest** and names them beside the trace mark, as the handheld does: each **zero**, **minimum** and **maximum** in the window and the **y-intercept** (where two meet, zero beats y-intercept beats an extremum). An arrow press that would step over one lands on it, and the next goes back to the trace's own steps (`traceStops` in `graphs/analyze.ts`, `traceMove` in `graphs/graph-keys.ts`); screen readers hear the name too. Before, the trace stepped past them in fixed steps with no label.
 
 ### Fixed
 
@@ -49,6 +50,7 @@
 - **nSolve breaks a tie towards the positive root:** `nSolve(x^2=4,x)` is 2. and `nSolve(cos(x)=0,x)` is 1.5708, as on the handheld (were −2. and −1.5708; `engine/format.ts`).
 - **Subtraction on an empty entry line works on the last answer:** x+1, Enter, then −x reads `ans−x` and gives 1, from the keypad's − or the keyboard's -, as in the handheld's computer software; the history shows the entry with the answer in place of ans (`x+1−x`). Only the negation key (−) starts a negative number (`calculator/calc-keys.ts`, `neg` on the char key in `keys.ts`). Before, a leading minus was always a negative number.
 - **domain( is in the Catalog** (it was missing from the A–Z list, though the engine had it; `catalog/commands.ts`).
+- **A Graphs function restricted with | is drawn only on that domain:** `x^2−4|x>−1` used to draw the whole parabola; the condition now restricts it as Define does (`fnBody` in `graphs/definitions.ts`, used by every place that defines a page's function).
 - **Brackets round one line stay at text height however deeply they nest:** in `solve(f(x)=−4,x)` the outer pair was taller than f(x)'s; brackets round a fraction or other tall content still clear it (`Grouped` in `math/render.tsx`).
 
 ### Under the hood
