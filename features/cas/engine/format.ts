@@ -2,6 +2,7 @@
 // Copyright (C) 2026 VCE Hub. Part of the /cas calculator: https://github.com/vcehub/cas
 import { mapAst, parse, sym, type Ast } from "../math/ast";
 import { canonical } from "./canonical";
+import { styled } from "./number-style";
 import { RENAME_OUT, userName, type Hint } from "./translate";
 
 /**
@@ -22,7 +23,7 @@ export type FormatOptions = {
   /** Real mode: an answer with i is an error unless complex was expected. */
   realOnly?: boolean;
   /** The angle unit, for ▶Polar's form. */
-  angle?: "rad" | "deg";
+  angle?: "rad" | "deg" | "grad";
   /**
    * The problem's running counts of arbitrary constants: deSolve's c1, c2 …
    * and solve's n1 … keep counting up across entries, as on the handheld.
@@ -785,6 +786,11 @@ export function formatFloat(x: number, digits = 6): string {
     const t = d.toString();
     return t.length > sig ? { s: t.slice(0, sig), p: p + 1 } : { s: t, p };
   };
+  // Fix n and Scientific or Engineering form, for what's shown (15 digits is what's held).
+  if (digits <= 12) {
+    const t = styled(round, p, digits);
+    if (t !== null) return `${sign}${t}`;
+  }
   // Float n: n significant digits, scientific form from 10^n up; below 1 the
   // handheld keeps n places after the point instead (0.02275, 0.000012, not
   // 0.0227501, 1.2E−5) and goes to scientific form only below 10^−n.
@@ -829,7 +835,7 @@ function polar(ast: Ast, opts: FormatOptions): Ast {
   if (items.length !== 2) throw new EngineError("Error: Unable to display the result");
   const tidy = (x: Ast) => floats(canonical(x), opts.digits, opts.decimal === true);
   const [r, theta] = [tidy(items[0]!), tidy(items[1]!)];
-  if (opts.angle === "deg") return { k: "bin", op: "∠", a: r, b: theta };
+  if (opts.angle === "deg" || opts.angle === "grad") return { k: "bin", op: "∠", a: r, b: theta };
   if (theta.k === "num" && Number(theta.v) === 0) return r;
   // i goes after a leading number and before π: 2·i·π/3, i·π/3.
   const timesI = (t: Ast): Ast => {

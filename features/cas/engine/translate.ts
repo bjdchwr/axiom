@@ -78,7 +78,7 @@ export class UnsupportedError extends Error {}
  * polynomials; the handheld works element by element).
  */
 export type Ctx = {
-  angle: "rad" | "deg";
+  angle: "rad" | "deg" | "grad";
   lists?: Set<string>;
   matrices?: Set<string>;
   /**
@@ -257,7 +257,10 @@ export function translate(input: Ast, settings: Ctx): Translation {
   // List arithmetic keeps Giac's own decimals, element by element: {1.,2,3}·{4,5,6} is {4.,10,18}.
   const decimal: boolean | boolean[] = exactCall || (top.k === "call" && top.f === "invBinom") || (top.k === "bin" && listy(top, settings))
     ? false
-    : firstArg?.k === "list"
+    : // A typed list too, element by element: {1.5,2} is {1.5,2}, as on the handheld.
+      top.k === "list"
+      ? top.items.map(hasDecimal)
+      : firstArg?.k === "list"
       ? firstArg.items.map(hasDecimal)
       : firstArg?.k === "mat"
         ? false
@@ -309,7 +312,10 @@ export function translate(input: Ast, settings: Ctx): Translation {
     const angle =
       settings.angle === "rad"
         ? `normal(arg(${z}))`
-        : `when(${x}>0,atan(${y}/${x}),when(${x}<0,atan(${y}/${x})+when(${y}>=0,180,-180),when(${y}>=0,90,-90)))`;
+        : (() => {
+            const half = settings.angle === "deg" ? 180 : 200;
+            return `when(${x}>0,atan(${y}/${x}),when(${x}<0,atan(${y}/${x})+when(${y}>=0,${half},-${half}),when(${y}>=0,${half / 2},-${half / 2})))`;
+          })();
     // Giac's normal never returned on abs((1/2+√3/2·i)·8^(1/3)) (x^(1/3)|x=−8 in Polar); simplify gives 2.
     const modulus = heavy(z) ? `simplify(abs(${z}))` : `normal(abs(${z}))`;
     return { giac: `[${modulus},${angle}]`, hint: "polar", ...flags, complex: true };
@@ -775,7 +781,7 @@ export function toGiac(a: Ast, s: Ctx): string {
       return postToGiac(a.op, a.a, s);
     case "bin": {
       // r∠θ is r·ℯ^(iθ), θ in the current angle unit.
-      if (a.op === "∠") return `((${t(a.a)})*exp(i*(${t(a.b)})${s.angle === "deg" ? `*${DEG}` : ""}))`;
+      if (a.op === "∠") return `((${t(a.a)})*exp(i*(${t(a.b)})${s.angle === "deg" ? `*${DEG}` : s.angle === "grad" ? "*pi/200" : ""}))`;
       if (a.op === "^" && a.a.k === "sym" && a.a.name === "ℯ") return g("exp", t(a.b));
       if (a.op === "^") {
         const real = realPower(a.a, a.b, s);
@@ -853,13 +859,13 @@ function postToGiac(op: string, a: Ast, s: Ctx): string {
       return `(${x})!`;
     case "%":
       return `(${x})/100`;
+    // The degree, radian and gradian marks: the angle in that unit, whatever the mode.
     case "°":
-      return s.angle === "deg" ? `(${x})` : `(${x})*${DEG}`;
-    // The radian and gradian marks: the angle in that unit, whatever the mode.
+      return s.angle === "deg" ? `(${x})` : s.angle === "grad" ? `(${x})*10/9` : `(${x})*${DEG}`;
     case "ʳ":
-      return s.angle === "deg" ? `(${x})*180/pi` : `(${x})`;
+      return s.angle === "deg" ? `(${x})*180/pi` : s.angle === "grad" ? `(${x})*200/pi` : `(${x})`;
     case "ᵍ":
-      return s.angle === "deg" ? `(${x})*9/10` : `(${x})*pi/200`;
+      return s.angle === "deg" ? `(${x})*9/10` : s.angle === "grad" ? `(${x})` : `(${x})*pi/200`;
     case "ᵀ":
       return g("transpose", x);
     case "'":

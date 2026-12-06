@@ -30,7 +30,7 @@ function documentXml(problems: number, settings: Settings): string {
     `${DECL}<doc ver="1.0"><properties><product>28</product><platform>1</platform><swver>5.3.0.564 CAS </swver>` +
     `<date>${d.getFullYear()}-${d.getMonth() + 1}-${d.getDate()}</date></properties><settings><assessmentMode>0</assessmentMode>` +
     `<lastview>1</lastview><readOnlyMode>0</readOnlyMode><lang>en</lang><dfmt>0</dfmt><tfmt>0</tfmt><curr>0</curr><expf>1</expf>` +
-    `<ddig>9</ddig><angf>${settings.angle === "deg" ? 2 : 1}</angf><exapp>1</exapp><cplxf>1</cplxf><unit>1</unit><casAndExactMode>1</casAndExactMode>` +
+    `<ddig>9</ddig><angf>${settings.angle === "deg" ? 2 : settings.angle === "grad" ? 3 : 1}</angf><exapp>1</exapp><cplxf>1</cplxf><unit>1</unit><casAndExactMode>1</casAndExactMode>` +
     `<vectf>1</vectf><base>1</base></settings><cardIntendedData><cardIntendedWidth>320</cardIntendedWidth>` +
     `<cardIntendedHeight>217</cardIntendedHeight><cardIntendedDensity>125.000000</cardIntendedDensity></cardIntendedData>` +
     `<rights></rights><nps>${problems}</nps><imgsize>0</imgsize></doc>`

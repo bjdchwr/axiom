@@ -561,6 +561,10 @@ function tidy(a: Ast): Ast {
       const numer = l.a.v === "1" ? r : { k: "bin" as const, op: "*" as const, a: l.a, b: r };
       return reduceRatio({ k: "bin", op: "/", a: numer, b: l.b });
     }
+    // π/180·cos(x) → π·cos(x)/180, as the handheld writes a derivative in degrees or gradians.
+    if (l.k === "bin" && l.op === "/" && l.a.k === "sym" && l.a.name === "π" && isNum(l.b) && (r.k === "sym" || r.k === "call" || (r.k === "bin" && r.op === "^"))) {
+      return { k: "bin", op: "/", a: { k: "bin", op: "*", a: l.a, b: r }, b: l.b };
+    }
     // 1/ln(2)·ln(x) → ln(x)/ln(2)
     if (l.k === "bin" && l.op === "/" && isNum(l.a, "1") && !isNum(l.b)) return { k: "bin", op: "/", a: r, b: l.b };
     // (−a)·b → −(a·b), so the sign leads the term; also (−2)·π² and a·(−b).

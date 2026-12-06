@@ -10,11 +10,11 @@ describe("settings", () => {
     await openCalculator(app, screen);
     const calculator = screen.getByRole("application", "CAS calculator");
     await calculator.press("Control+k");
-    await screen.getByRole("menuitem", "7 Settings").tap();
-    await screen.getByRole("menuitem", /^1 Document Settings/).tap();
+    await screen.getByRole("menuitem", /^7 Settings & Status/).tap();
+    await screen.getByRole("menuitem", /^2 Document Settings/).tap();
     const settings = screen.getByRole("dialog", "Document Settings");
-    await settings.getByRole("button", "Float6").tap();
-    await screen.getByRole("listbox", "Display Digits").getByRole("option", "Float12").tap();
+    await settings.getByRole("button", "Float 6").tap();
+    await screen.getByRole("listbox", "Display Digits").getByRole("option", "Float 12").tap();
     await settings.getByRole("button", "OK").tap();
 
     await calculator.press("1");
@@ -23,5 +23,41 @@ describe("settings", () => {
     await calculator.press("Control+Enter");
 
     await expect(screen.getByRole("status")).toHaveText("1/3. Result: 0.333333333333");
+  });
+
+  test("shows 1/3 to two places after Display Digits is Fix 2", async ({ app, screen }) => {
+    await openCalculator(app, screen);
+    const calculator = screen.getByRole("application", "CAS calculator");
+    await calculator.press("Control+k");
+    await screen.getByRole("menuitem", /^7 Settings & Status/).tap();
+    await screen.getByRole("menuitem", /^2 Document Settings/).tap();
+    const settings = screen.getByRole("dialog", "Document Settings");
+    await settings.getByRole("button", "Float 6").tap();
+    await screen.getByRole("listbox", "Display Digits").getByRole("option", "Fix 2").tap();
+    await settings.getByRole("button", "OK").tap();
+
+    await calculator.press("1");
+    await calculator.press("/");
+    await calculator.press("3");
+    await calculator.press("Control+Enter");
+
+    await expect(screen.getByRole("status")).toHaveText("1/3. Result: 0.33");
+  });
+
+  test("works sin(100) out as 1 after Angle is Gradian", async ({ app, screen }) => {
+    await openCalculator(app, screen);
+    const calculator = screen.getByRole("application", "CAS calculator");
+    await calculator.press("Control+k");
+    await screen.getByRole("menuitem", /^7 Settings & Status/).tap();
+    await screen.getByRole("menuitem", /^2 Document Settings/).tap();
+    const settings = screen.getByRole("dialog", "Document Settings");
+    await settings.getByRole("button", "Radian").tap();
+    await screen.getByRole("listbox", "Angle").getByRole("option", "Gradian").tap();
+    await settings.getByRole("button", "OK").tap();
+
+    for (const k of ["s", "i", "n", "(", "1", "0", "0", ")"]) await calculator.press(k);
+    await calculator.press("Enter");
+
+    await expect(screen.getByRole("status")).toHaveText("sin(100). Result: 1");
   });
 });

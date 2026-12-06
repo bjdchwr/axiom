@@ -17,6 +17,7 @@ import { correlationMatrix, statistics, statResults, statVariables } from "./eva
 import { copyVar, financeCalls, numericFinance, OMITTED } from "./eval-finance";
 import { domainCommand } from "./eval-domain";
 import { familyText, frac, intoPeriod, type PiFrac } from "./domain";
+import { inBase, setNumberStyle } from "./number-style";
 
 /**
  * One entry-line evaluation: entry-line text in, the answer out. The
@@ -24,13 +25,25 @@ import { familyText, frac, intoPeriod, type PiFrac } from "./domain";
  * the parity script) so both run exactly this code.
  */
 export type Settings = {
-  angle: "rad" | "deg";
+  angle: "rad" | "deg" | "grad";
   /** Auto approximates only when the input has a decimal; Approximate always. */
   mode: "auto" | "exact" | "approx";
-  /** Float n display digits. */
+  /** Float n display digits (12 is Float). */
   digits: number;
+  /** Fix n display digits: n places after the point, in place of Float's digits (number-style.ts). */
+  fix?: number;
+  /** Exponential Format: Normal (unset), Scientific or Engineering. */
+  exp?: "normal" | "sci" | "eng";
   /** Polar shows every complex answer as ℯ^(iθ)·r (or r∠θ in degrees). */
   complex: "real" | "rect" | "polar";
+  /** CAS Mode: On (unset), Exact Arithmetic (exact numbers, no algebra) or Off (decimals for anything irrational, no algebra). */
+  cas?: "on" | "exact" | "off";
+  /** Vector Format: a 2- or 3-element vector answer shown as ▶Polar, ▶Cylind or ▶Sphere would show it. */
+  vector?: "rect" | "cyl" | "sph";
+  /** Base: whole numbers in answers written as 0h… or 0b… (number-style.ts). */
+  base?: "dec" | "hex" | "bin";
+  /** Unit System: kept for the document; Axiom has no units to convert yet. */
+  units?: "si" | "us";
 };
 
 export const DEFAULT_SETTINGS: Settings = { angle: "rad", mode: "auto", digits: 6, complex: "real" };
@@ -50,7 +63,8 @@ export function setupCommands(s: Settings): string[] {
   return [
     "xcas_mode(0)",
     "all_trig_solutions:=1",
-    `angle_radian:=${s.angle === "rad" ? 1 : 0}`,
+    // Giac's angle unit: 1 radians, 0 degrees, 2 gradians.
+    `angle_radian:=${s.angle === "rad" ? 1 : s.angle === "deg" ? 0 : 2}`,
     `complex_mode:=${s.complex === "real" ? 0 : 1}`,
     EPSILON,
   ];
@@ -90,19 +104,100 @@ export async function evaluate(
     values?: boolean;
     /** How a running program asks the student for input (Request) or shows a message (Text). */
     io?: ProgramIO;
+    /**
+     * A step inside another entry (a conversion's operand, a program's line):
+     * its answer feeds the entry, so CAS Mode, Vector Format and Base, which
+     * only change how the entry's answer is shown, are left to the entry.
+     */
+    nested?: boolean;
   },
 ): Promise<EvalResult> {
   // Press-to-Test's switched-off commands (restrict.ts), refused before anything runs.
   const off = blockedIn(text);
   if (off) return { ok: false, error: `Error: ${off} is disabled in Press-to-Test` };
+  // Fix n and the exponential format write every decimal the entry shows.
+  const was = setNumberStyle({ fix: opts.settings.fix, exp: opts.settings.exp });
   // Whatever goes wrong inside, the entry answers with an error rather than throwing.
   try {
-    return await evaluateText(text, giac, opts);
+    const r = await evaluateText(text, giac, opts);
+    return opts.nested ? r : await asSettingsShow(r, text, giac, opts);
   } catch (e) {
     if (e instanceof EngineError) return { ok: false, error: e.message };
     if (e instanceof UnsupportedError) return { ok: false, error: "Error: Not available here yet" };
     return { ok: false, error: "Error: Invalid input" };
+  } finally {
+    setNumberStyle(was);
   }
+}
+
+/** evaluate for a step inside an entry (see `nested`). */
+const nested: typeof evaluate = (t, g, o) => evaluate(t, g, { ...o, nested: true });
+
+const CAS_RESTRICTED = "Error: CAS computations are restricted in CAS Off and Exact Arithmetic modes.";
+/** Names in an answer that aren't unknowns. */
+const NOT_UNKNOWNS = new Set(["π", "ℯ", "i", "∞", "undef", "Done", "true", "false"]);
+
+/** Whether an answer has an unknown left in it (x+x is 2·x): what CAS Off and Exact Arithmetic refuse. */
+function hasUnknown(a: Ast): boolean {
+  let found = false;
+  mapAst(a, (x) => {
+    if (x.k === "sym" && !NOT_UNKNOWNS.has(x.name)) found = true;
+    return x;
+  });
+  return found;
+}
+
+/** Whether an answer is whole numbers and fractions only (2²·3, 7/12, {1/2,3}), which CAS Off keeps exact. */
+function rational(a: Ast): boolean {
+  switch (a.k) {
+    case "num":
+    case "str":
+      return true;
+    case "neg":
+      return rational(a.a);
+    case "bin":
+      return ["+", "-", "−", "·", "*", "×", "/"].includes(a.op) ? rational(a.a) && rational(a.b) : a.op === "^" ? rational(a.a) && a.b.k === "num" && /^\d+$/.test(a.b.v) : false;
+    case "list":
+      return a.items.every(rational);
+    case "mat":
+      return a.rows.every((r) => r.every(rational));
+    case "sym":
+      return ["Done", "true", "false", "undef"].includes(a.name);
+    default:
+      return false;
+  }
+}
+
+/** A vector answer: a 2- or 3-element row or column. */
+const isVector = (a: Ast): boolean => a.k === "mat" && ((a.rows.length === 1 && [2, 3].includes(a.rows[0]!.length)) || ([2, 3].includes(a.rows.length) && a.rows.every((r) => r.length === 1)));
+
+/**
+ * The entry's answer as the Document Settings that only change how it's
+ * shown want it, each checked in TI's software: CAS Off and Exact
+ * Arithmetic refuse an answer with an unknown in it (x+x, solve) and CAS Off
+ * turns an irrational answer into a decimal (√8 is 2.82843, √2·√2 stays 2);
+ * Cylindrical and Spherical show a vector as ▶Cylind and ▶Sphere do (a
+ * 2-element one as ▶Polar); Hex and Binary write its whole numbers in base.
+ */
+async function asSettingsShow(r: EvalResult, text: string, giac: Giac, opts: Parameters<typeof evaluate>[2]): Promise<EvalResult> {
+  if (!r.ok) return r;
+  const s = opts.settings;
+  let out = r;
+  if ((s.cas === "exact" || s.cas === "off") && !r.definition && !r.definitions?.length && hasUnknown(r.output)) return { ok: false, input: r.input, error: CAS_RESTRICTED };
+  if (s.cas === "off" && !rational(r.output)) {
+    const approx = await nested(text, giac, { ...opts, approx: true });
+    if (approx.ok) out = { ...approx, input: r.input };
+  }
+  if (s.vector && s.vector !== "rect" && isVector(out.output) && !/▶(Polar|Cylind|Sphere|Rect)\s*$/.test(text)) {
+    const n = out.output.k === "mat" ? Math.max(out.output.rows.length, out.output.rows[0]!.length) : 0;
+    const shown = await nested(`${print(out.output)}${n === 2 ? "▶Polar" : s.vector === "cyl" ? "▶Cylind" : "▶Sphere"}`, giac, opts);
+    if (shown.ok) out = { ...out, output: shown.output, outputText: shown.outputText };
+  }
+  if (s.base === "hex" || s.base === "bin") {
+    const output = inBase(out.output, s.base);
+    if (output !== out.output) out = { ...out, output, outputText: print(output) };
+  }
+  return out;
 }
 
 const SOLVE_LIKE = new Set(["solve", "cSolve", "zeros", "cZeros", "nSolve"]);
@@ -273,9 +368,9 @@ async function evaluateText(
 ): Promise<EvalResult> {
   // A library object, lib\obj, is kept as the group name lib.obj (files/library.ts).
   typedText = typedText.replace(/(^|[^\w.\\])([A-Za-z][A-Za-z0-9]*)\\([A-Za-z]\w*)/g, "$1$2.$3");
-  const program = await programEntry(typedText, giac, opts, evaluate);
+  const program = await programEntry(typedText, giac, opts, nested);
   if (program) return program;
-  const factors = await factorCommand(typedText, giac, opts, evaluate);
+  const factors = await factorCommand(typedText, giac, opts, nested);
   if (factors) return factors;
   const text = onAns(typedText);
   let input: Ast;
@@ -287,7 +382,7 @@ async function evaluateText(
   }
   const refused = inputError(input);
   if (refused) return { ok: false, input, error: refused };
-  const vector = await vectorConversion(input, giac, opts, evaluate);
+  const vector = await vectorConversion(input, giac, opts, nested);
   if (vector) return vector;
   if (input.k === "bin" && input.op === ":") return statements(input, giac, opts);
   // With no answer before it (a new document), ans is an error,
@@ -335,7 +430,7 @@ async function evaluateText(
   if (fin) typed = fin;
   const withAns = await storedVariables(typed, giac);
   if (typeof withAns === "string") return { ok: false, input, error: withAns };
-  const dom = await domainCommand(input, withAns, giac, opts.settings, (t) => evaluate(t, giac, { settings: opts.settings }));
+  const dom = await domainCommand(input, withAns, giac, opts.settings, (t) => nested(t, giac, { settings: opts.settings }));
   if (dom) return dom;
   const exactTrig = await exactTrigValue(input, withAns, giac, opts.settings);
   if (exactTrig) return exactTrig;
@@ -1579,7 +1674,7 @@ async function storedVariables(a: Ast, giac: Giac): Promise<Ast | string> {
       return x;
     }
     const v = held[0]!;
-    if ((x.f === "d" || x.f === "derivative") && w.k === "sym")
+    if (w.k === "sym" && !BOUND_VARIABLE.has(x.f) && x.f !== "nDerivative" && !TWO_VARIABLES.has(x.f) && !((x.f === "∫" || x.f === "integral") && x.args.length >= 4))
       return { k: "bin", op: "|", a: { ...x, args: [rename(e, v), formal(v), ...rest] }, b: { k: "bin", op: "=", a: formal(v), b: sym(v) } };
     if (x.f === "nDerivative" && w.k === "sym") return { ...x, args: [rename(e, v), { k: "bin", op: "=", a: formal(v), b: sym(v) }, ...rest] };
     // nDerivative(x²,x=2) and the bound commands: there the variable is only a name.
@@ -2121,7 +2216,7 @@ const TRIG_TABLE: Record<string, Record<string, string>> = {
 async function exactTrigValue(input: Ast, a: Ast, giac: Giac, settings: Settings): Promise<EvalResult | null> {
   if (!(a.k === "call" && ["sin", "cos", "tan"].includes(a.f) && a.args.length === 1) || settings.mode === "approx") return null;
   if (freeNames(a.args[0]!).length) return null;
-  const turn = settings.angle === "deg" ? `(${toGiac(a.args[0]!, settings)})/180` : `(${toGiac(a.args[0]!, settings)})/pi`;
+  const turn = `(${toGiac(a.args[0]!, settings)})/${settings.angle === "deg" ? 180 : settings.angle === "grad" ? 200 : "pi"}`;
   const m = /^(-?\d+)(?:\/(\d+))?$/.exec((await giac(`normal(${turn})`)).trim().replace(/=.*$/, ""));
   if (!m) return null;
   // The angle as p/q of π, brought into [0, 2), then its reference angle in the first
@@ -3574,7 +3669,8 @@ async function nSolveForms(call: Extract<Ast, { k: "call" }>, giac: Giac, settin
     for (const span of [10, 100, 1000]) {
       const roots = await rootsIn(giac, `subst(${G0},${X0},x_)=0`, -span, span);
       if (roots.length) {
-        const best = roots.reduce((p, q) => (Math.abs(q) < Math.abs(p) ? q : p));
+        // Nearest 0, a tie going to the positive root, as format.ts does.
+        const best = roots.reduce((p, q) => (Math.abs(q) < Math.abs(p) - 1e-12 || (Math.abs(Math.abs(q) - Math.abs(p)) <= 1e-12 && q > p) ? q : p));
         return { ok: true, output: show(best), outputText: print(show(best)) };
       }
     }

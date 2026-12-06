@@ -144,6 +144,7 @@ import { PanelWindow } from "./addons/kit/panel";
 import { clearPrefs, clearTestPrefs, load, pref, restoreOf, save, setPref, type Saved } from "./state/persist";
 import { captureProfile, loadProfiles, sameAsProfile, saveProfiles, type Profile } from "./state/profiles";
 import { blockedCommands, parsePtt, PTT, PTT_OPTIONS, pttLines, setPtt, type PressToTest } from "./state/ptt";
+import { settingsFields, settingsFrom } from "./state/doc-settings";
 import { setBlocked } from "./engine/restrict";
 import { PttPill } from "./screen/ptt-pill";
 import { placeImage, shrinkImage } from "./data/image";
@@ -308,7 +309,6 @@ const INSERTED_AT = { x: 0.69, y: 0.26 };
 
 const FINANCE_NAMES = ["N", "I(%)", "PV", "Pmt", "FV", "PpY", "CpY", "PmtAt"];
 
-const DIGIT_OPTIONS = ["Float", ...Array.from({ length: 12 }, (_, i) => `Float${i + 1}`)];
 
 /** "new": a blank document behind the add-page menu, before its first page is chosen. */
 type View = "home" | "browse" | "doc" | "new";
@@ -3797,31 +3797,12 @@ export function CasApp() {
             kind: "wizard",
             title: "Document Settings",
             fields: [
-              {
-                label: "Display Digits:",
-                value: settings.digits === 12 ? "Float" : `Float${settings.digits}`,
-                options: DIGIT_OPTIONS,
-              },
-              { label: "Angle:", value: settings.angle === "rad" ? "Radian" : "Degree", options: ["Radian", "Degree"] },
-              { label: "Exponential Format:", value: "Normal", options: ["Normal"] },
-              {
-                label: "Real or Complex Format:",
-                value: { real: "Real", rect: "Rectangular", polar: "Polar" }[settings.complex],
-                options: ["Real", "Rectangular", "Polar"],
-              },
-              {
-                label: "Calculation Mode:",
-                value: { auto: "Auto", exact: "Exact", approx: "Approximate" }[settings.mode],
-                options: ["Auto", "Exact", "Approximate"],
-              },
-              { label: "CAS Mode:", value: "On", options: ["On"] },
-              { label: "Vector Format:", value: "Rectangular", options: ["Rectangular"] },
-              { label: "Base:", value: "Decimal", options: ["Decimal"] },
-              { label: "Unit System:", value: "SI", options: ["SI"] },
+              // Every field and value as the handheld lists them (state/doc-settings.ts).
+              ...settingsFields(settings),
               // The handheld's Make Default is a button; the wizard has only OK and Cancel, so it's a box to tick.
               { label: "Make Default", value: "No", check: true },
             ],
-            build: "settings:{0}:{1}:{3}:{4}:{9}",
+            build: "settings:{0}:{1}:{2}:{3}:{4}:{5}:{6}:{7}:{8}:{9}",
           }),
         );
       } else if (action.id.startsWith("prg") && !action.id.startsWith("prgm") && page?.kind === "program") {
@@ -4494,13 +4475,9 @@ export function CasApp() {
         }
       }
       if (built.startsWith("settings:")) {
-        const [digits, angle, complex, mode, makeDefault] = built.slice(9).split(":");
-        const next: Settings = {
-          digits: digits === "Float" ? 12 : Number(digits?.replace("Float", "")) || 6,
-          angle: angle === "Degree" ? "deg" : "rad",
-          complex: complex === "Rectangular" ? "rect" : complex === "Polar" ? "polar" : "real",
-          mode: mode === "Exact" ? "exact" : mode === "Approximate" ? "approx" : "auto",
-        };
+        const values = built.slice(9).split(":");
+        const makeDefault = values[9];
+        const next = settingsFrom(values);
         setSettings(next);
         void engine.current?.applySettings(next);
         // New documents start with these from now on (state/setup.ts docDefaults).
@@ -6535,10 +6512,10 @@ export function CasApp() {
                   setView(view === "new" ? backTo.current : "home");
                 }
               }}
-              angle={settings.angle === "rad" ? "RAD" : "DEG"}
+              angle={settings.angle === "rad" ? "RAD" : settings.angle === "deg" ? "DEG" : "GRAD"}
               onSelectPage={(u) => setDoc((d) => ({ ...d, active: units(d)[u]?.pages[0] ?? d.active }))}
               onToggleAngle={() => {
-                const next: Settings = { ...settings, angle: settings.angle === "rad" ? "deg" : "rad" };
+                const next: Settings = { ...settings, angle: settings.angle === "rad" ? "deg" : settings.angle === "deg" ? "grad" : "rad" };
                 setSettings(next);
                 void engine.current?.applySettings(next);
               }}

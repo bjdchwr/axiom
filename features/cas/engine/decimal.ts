@@ -2,6 +2,7 @@
 // Copyright (C) 2026 VCE Hub. Part of the /cas calculator: https://github.com/vcehub/cas
 import { mapAst, parse, sym, type Ast } from "../math/ast";
 import { isConstant } from "./format";
+import { styled } from "./number-style";
 import { giacName, toGiac, type Ctx } from "./translate";
 
 /**
@@ -92,6 +93,15 @@ function divide(a: Dec, b: Dec): Dec | null {
 export function decimalText(d: Dec, digits: number): string {
   if (d.c === 0n) return "0.";
   const p0 = magnitude(d);
+  // Fix n and Scientific or Engineering form, for what's shown (more than 12 digits is what's held).
+  if (digits <= 12) {
+    const round = (sig: number) => {
+      const r = rounded(d, sig);
+      return { s: (r.c < 0n ? -r.c : r.c).toString().padEnd(sig, "0"), p: magnitude(r) };
+    };
+    const t = styled(round, p0, digits);
+    if (t !== null) return `${d.c < 0n ? "-" : ""}${t}`;
+  }
   const r = rounded(d, p0 < 0 && p0 >= -digits ? digits + p0 + 1 : digits);
   if (r.c === 0n) return "0.";
   const sign = r.c < 0n ? "-" : "";

@@ -202,6 +202,17 @@ export function tokenize(src: string, asTyped = false): Tok[] {
       while (i < chars.length && peek() !== "\n") i++;
       continue;
     }
+    // Hex and binary whole numbers, 0hFF and 0b101, read as the handheld's 64-bit two's complement (0hFFFFFFFFFFFFFFFB is −5).
+    if (c === "0" && ((peek(1) === "h" && /[0-9A-Fa-f]/.test(peek(2))) || (peek(1) === "b" && /[01]/.test(peek(2))))) {
+      const hex = peek(1) === "h";
+      i += 2;
+      let d = "";
+      while (hex ? /[0-9A-Fa-f]/.test(peek()) : /[01]/.test(peek())) d += take();
+      const u = BigInt(`${hex ? "0x" : "0b"}${d}`) % (1n << 64n);
+      out.push({ t: "num", v: String(u >= 1n << 63n ? u - (1n << 64n) : u) });
+      space = false;
+      continue;
+    }
     // Numbers: 12, 1.5, .5, 1.2E-6 (E or the small-cap ᴇ the handheld uses).
     if (isDigit(c) || (c === "." && isDigit(peek(1)))) {
       let v = "";
