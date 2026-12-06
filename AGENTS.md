@@ -16,6 +16,8 @@ npm run test:e2e  # e2e: the whole browser suite (run only what you touched, see
 npm run build     # tsc --noEmit, then vite build to dist/ (prebuild fetches Giac)
 npm run bench     # every Calculator command through the real engine → docs/cas-benchmark.md
 node scripts/check-cas-correctness.mjs --n 40   # random exam-style inputs, answers checked numerically
+npx vite-node scripts/probe-engine.ts "3→x" "factor(x^2-4,x)"   # lines through the real engine, one session, answers printed
+npx vite-node scripts/oracle/compare.ts           # Axiom vs the real TI CAS: run scripts/oracle/cases.txt through oracle.lua in TI's Script Editor (how: its header), paste into eval-out/ti-answers.txt; report in eval-out/oracle-report.md
 AXIOM_TNS_CORPUS=path/to/Documents.zip npm test  # .tns tests against your own files (never commit them)
 npx vite-node scripts/dump-tns.ts file.tns        # a .tns file's XML, indented, to read how TI stores a page (never commit the output)
 AXIOM_EVAL_KEY=… node scripts/ai-eval.mjs        # the assistant on a real model with your key (spends tokens; needs npm run dev)
