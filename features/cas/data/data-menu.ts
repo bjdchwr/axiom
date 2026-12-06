@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-import { app, na, off, rule, sub, wiz, type Menu } from "../menus/types";
+import { app, greyAll, na, off, rule, sub, wiz, type Menu } from "../menus/types";
 import type { DataStatsPage } from "../state/document";
 import { CAT_PLOTS, effectivePlot, logicalPage, NO_INFO, POINT_PLOTS, type DataInfo } from "./plot";
 
@@ -21,13 +21,17 @@ const REG_LABELS: Record<string, string> = {
   LogisticD: "Logistic (d≠0)",
 };
 
+/** The items as they are when `on`, every one greyed (and why) when not. */
+const greyUnless = (on: boolean, why: string, items: Menu): Menu => (on ? items : greyAll(items, why));
+const greyUnlessItem = (on: boolean, why: string, item: Menu[number]): Menu[number] => greyUnless(on, why, [item])[0]!;
+
 /**
  * The menu key on a Data & Statistics page, laid out as the handheld's
  * (greyed: not built yet, or not for this data). A categorical list (text)
  * offers the dot, bar and pie charts in place of the numeric plots; info
  * says what the page's lists turned out to be.
  */
-export function dataMenu(p: DataStatsPage, info: DataInfo = NO_INFO): Menu {
+export function dataMenu(p: DataStatsPage, info: DataInfo = NO_INFO, noLists = false): Menu {
   const { categorical } = info;
   const plot = effectivePlot(logicalPage(p, info), categorical);
   // Two numeric lists: the scatter plots and everything fitted to them.
@@ -38,7 +42,11 @@ export function dataMenu(p: DataStatsPage, info: DataInfo = NO_INFO): Menu {
   // The plot already shown is greyed, as the handheld greys it, rather than ticked.
   const current = (label: string, kind: DataStatsPage["plot"]) => (plot === kind && shown ? na(label, "it's the plot already") : app(label, `dsPlot:${kind}`));
   const num = (label: string, kind: DataStatsPage["plot"]) =>
-    categorical ? na(label, "the list is categorical (text); it plots as a dot, bar or pie chart") : current(label, kind);
+    categorical
+      ? na(label, "the list is categorical (text); it plots as a dot, bar or pie chart")
+      : two
+        ? na(label, "it plots one list: remove the other variable first")
+        : current(label, kind);
   const cat = (label: string, kind: DataStatsPage["plot"]) =>
     categorical && !info.two ? current(label, kind) : na(label, categorical ? "remove the other variable first" : "needs a categorical list (text)");
   const needY = categorical ? "needs two numeric lists" : "add a y variable first";
@@ -59,8 +67,8 @@ export function dataMenu(p: DataStatsPage, info: DataInfo = NO_INFO): Menu {
       : p.functions?.length || p.values?.length || p.shade || p.normalPdf
       ? app("Remove", "dsRemoveAnalysis")
       : na("Remove", "there's nothing added to the plot");
-  return [
-    sub("Plot Type", [
+  const menu: Menu = [
+    sub("Plot Type", greyUnless(shown, "add a variable first", [
       num("Dot Plot", "dot"),
       num("Box Plot", "box"),
       num("Histogram", "histogram"),
@@ -70,11 +78,11 @@ export function dataMenu(p: DataStatsPage, info: DataInfo = NO_INFO): Menu {
       rule(cat("Dot Chart", "dotchart")),
       cat("Bar Chart", "bar"),
       cat("Pie Chart", "pie"),
-    ]),
+    ])),
     sub("Plot Properties", [
-      app(tick(p.connect, "Connect Data Points"), "dsConnect"),
+      shown && (plot === "scatter" || plot === "xyline") ? app(tick(p.connect, "Connect Data Points"), "dsConnect") : na("Connect Data Points", "for scatter and XY line plots"),
       // As the handheld's: Histogram Scale first, then Bin Settings with its two kinds of bins.
-      sub("Histogram Properties", [
+      sub("Histogram Properties", greyUnless(shown && plot === "histogram", "for histograms", [
         // The scale in use is greyed, as the handheld greys it.
         sub(
           "Histogram Scale",
@@ -99,19 +107,20 @@ export function dataMenu(p: DataStatsPage, info: DataInfo = NO_INFO): Menu {
           // Bins between boundaries the student gives, a list or a list's name.
           wiz("Variable Bin Width", "Variable Bin Width Settings", [{ label: "Bin Boundaries:", value: p.binEdges ?? "", hint: "{0,10,25,50}" }], "ds:vbins:{0}"),
         ]),
-      ]),
-      app(tick(p.extendWhiskers, "Extend Box Plot Whiskers"), "dsWhiskers"),
+      ])),
+      shown && plot === "box" ? app(tick(p.extendWhiskers, "Extend Box Plot Whiskers"), "dsWhiskers") : na("Extend Box Plot Whiskers", "for box plots"),
       // Counts on every bar and slice.
-      plot === "bar" || plot === "pie" || plot === "histogram"
+      shown && (plot === "bar" || plot === "pie")
         ? app(tick(p.labels, "Show All Labels"), "dsLabels")
-        : na("Show All Labels", "for bar charts, pie charts and histograms"),
-      rule(app("Add X Variable", "dsAxis:x")),
+        : na("Show All Labels", "for bar and pie charts"),
+      // With both variables in place the handheld greys Add X Variable but keeps Add Y Variable (to change it).
+      rule(two ? na("Add X Variable", "remove the x variable first") : app("Add X Variable", "dsAxis:x")),
       // How many of each y value: a frequency list in place of an x variable, for a list plotted up the y-axis.
-      p.y && !p.x ? app("Add X Summary List", "dsAxis:xsum") : na("Add X Summary List", p.x ? "remove the x variable first" : "add a y variable first"),
+      p.y && !p.x && shown ? app("Add X Summary List", "dsAxis:xsum") : na("Add X Summary List", p.x ? "remove the x variable first" : "add a y variable first"),
       p.x || p.xSummary ? app("Remove X Variable", "dsRemoveX") : na("Remove X Variable", "there's no x variable"),
       app("Add Y Variable", "dsAxis:y"),
       // How many of each x value: a frequency list in place of a y variable.
-      p.x && !p.y ? app("Add Y Summary List", "dsAxis:sum") : na("Add Y Summary List", p.y ? "remove the y variable first" : "add an x variable first"),
+      p.x && !p.y && shown ? app("Add Y Summary List", "dsAxis:sum") : na("Add Y Summary List", p.y ? "remove the y variable first" : "add an x variable first"),
       p.y || p.ySummary ? app("Remove Y Variable", "dsRemoveY") : na("Remove Y Variable", "there's no y variable"),
       rule(force("X")),
       force("Y"),
@@ -120,11 +129,12 @@ export function dataMenu(p: DataStatsPage, info: DataInfo = NO_INFO): Menu {
         ? app(tick(Boolean(p.split), "Split Categories by Variable"), "dsAxis:split")
         : na("Split Categories by Variable", "for one numeric list without a summary list"),
       p.split ? app("Remove Split Variable", "dsRemoveSplit") : na("Remove Split Variable", "the plot isn't split"),
-      rule(app("Clear All", "dsClearAll")),
+      rule(p.x || p.y ? app("Clear All", "dsClearAll") : na("Clear All", "there's nothing on the plot")),
     ]),
     sub("Actions", [
       remove,
-      app(p.hideText ? "Show Text" : "Hide Text", "dsHideText"),
+      // Greyed with no text on the page to hide, as on the handheld.
+      p.texts?.length ? app(p.hideText ? "Show Text" : "Hide Text", "dsHideText") : na("Hide Text", "insert text first"),
       rule(app("Insert Text", "dsText")),
       app("Insert Slider", "dsSlider"),
       rule(shown && POINT_PLOTS.includes(plot) ? app("Select All Points", "dsSelectAll") : na("Select All Points", "for plots drawn as points")),
@@ -151,7 +161,7 @@ export function dataMenu(p: DataStatsPage, info: DataInfo = NO_INFO): Menu {
         ? app("Shade Under Function", "dsShade")
         : na("Shade Under Function", CAT_PLOTS.includes(plot) ? "categorical plots have no x scale" : "plot a function first"),
       rule(
-        two
+        two && (plot === "scatter" || plot === "xyline")
           ? sub(
               "Regression",
               Object.entries(REG_LABELS).map(([cmd, label]) => app(`Show ${label}`, `dsReg:${cmd}`)),
@@ -164,19 +174,21 @@ export function dataMenu(p: DataStatsPage, info: DataInfo = NO_INFO): Menu {
           against ? app(tick(p.residualPlot, "Show Residual Plot"), "dsResidPlot") : na("Show Residual Plot", "show a regression, movable line or function first"),
         ]),
       ),
-      rule(wiz("Plot Value...", "Plot Value", [{ label: "Value:", value: p.x ? `mean(${p.x})` : p.y ? `mean(${p.y})` : "" }], "ds:value:{0}")),
+      rule(greyUnlessItem(shown, "add a variable first", wiz("Plot Value...", "Plot Value", [{ label: "Value:", value: p.x ? `mean(${p.x})` : p.y ? `mean(${p.y})` : "" }], "ds:value:{0}"))),
       plot === "histogram" ? app(tick(p.normalPdf, "Show Normal PDF"), "dsNormal") : na("Show Normal PDF", "for histograms"),
       // ◄ ► along the data (or a curve), ▲ ▼ between them.
       shown ? app(tick(Boolean(p.trace), "Graph Trace"), "dsTrace") : na("Graph Trace", "add a variable first"),
     ]),
-    sub("Window/Zoom", [
+    sub("Window/Zoom", greyUnless(shown, "add a variable first", [
       app("Window Settings...", "dsWindow"),
       app("Zoom – Data", "dsZoomData"),
       app("Zoom – In", "dsZoomIn"),
       app("Zoom – Out", "dsZoomOut"),
-    ]),
+    ])),
     rule(app("Settings...", "dsSettings")),
   ];
+  // With no lists in the problem the handheld greys every menu that needs one; Actions and Settings stay.
+  return noLists ? menu.map((m) => (m.items && m.label !== "Actions" ? { ...m, items: greyAll(m.items, "there are no lists in this problem") } : m)) : menu;
 }
 
 /**

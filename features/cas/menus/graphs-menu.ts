@@ -12,7 +12,7 @@ import { PTT } from "../state/ptt";
  */
 
 /** The page state the menu's labels depend on. */
-export type GraphsMenuState = { axes: boolean; entryLine: boolean; grid: "none" | "dot" | "line"; table: boolean; hideAnalytic?: boolean; hideEndValues?: boolean; hideGuides?: boolean; view?: "plane" | "3d"; hideScale?: boolean };
+export type GraphsMenuState = { axes: boolean; entryLine: boolean; grid: "none" | "dot" | "line"; table: boolean; hideAnalytic?: boolean; hideEndValues?: boolean; hideGuides?: boolean; view?: "plane" | "3d"; hideScale?: boolean; functions?: boolean; traced?: boolean };
 
 /** A Geometry tool on the graph. */
 const geo = (label: string, tool: string) => app(label, `geoTool:${tool}`);
@@ -107,7 +107,7 @@ export function graphsMenu(s: GraphsMenuState): Menu {
       app("Trace Step...", "traceStep"),
       sub("Path Plot", [app("Function", "pathFn"), app("Parametric", "pathPar"), app("Polar", "pathPolar"), app("Path Setup...", "pathSetup")]),
       app("Geometry Trace", "geoTrace"),
-      app("Erase Geometry Trace", "geoTraceErase"),
+      s.traced ? app("Erase Geometry Trace", "geoTraceErase") : na("Erase Geometry Trace", "nothing is being traced"),
     ]),
     sub("Analyze Graph", [
       app("Zero", "analyzeZero"),
@@ -135,8 +135,9 @@ export function graphsMenu(s: GraphsMenuState): Menu {
         ).map(([label, id]) => app(label, `conic:${id}`)),
       ),
     ]),
+    // With nothing graphed there's no table: the handheld greys both.
     sub("Table", [
-      { ...(s.table ? na("Split-screen Table", "the table is already showing") : app("Split-screen Table", "tableSplit")), hint: "Ctrl+T" },
+      { ...(s.table ? na("Split-screen Table", "the table is already showing") : s.functions === false ? na("Split-screen Table", "graph a function first") : app("Split-screen Table", "tableSplit")), hint: "Ctrl+T" },
       { ...(s.table ? app("Remove Table", "tableSplit") : na("Remove Table", "no table is showing")), hint: "Ctrl+T" },
     ]),
     rule(

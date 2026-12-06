@@ -108,6 +108,8 @@ export type ListsMenuInfo = {
   picked?: "row" | "col";
   /** The selected column's calculation mode, where Data ▸ set one. */
   colMode?: "auto" | "exact" | "approx";
+  /** The selected column holds nothing: Clear Data is greyed, as on the handheld. */
+  empty?: boolean;
 };
 
 /**
@@ -208,7 +210,7 @@ export function listsMenu(x: string, y: string, table?: { start: number; step: n
       // Vernier sensors: there's nothing to capture from in a browser.
       sub("Data Capture", [off("Automatic"), off("Manual")]),
       app("Fill", "listsFill"),
-      app("Clear Data", "listsClearColumn"),
+      info.empty ? na("Clear Data", "the column is empty") : app("Clear Data", "listsClearColumn"),
       sub("Random", [cmd("Number", "rand("), cmd("Integer", "randInt("), cmd("Binomial", "randBin("), cmd("Normal", "randNorm("), cmd("Sample", "randSamp(")]),
       sub("List Math", [
         cmd("Minimum", "min("),

@@ -101,6 +101,8 @@ export type MenuItem = {
   hint?: string;
   /** An app's icon before the row (the add-page menu), by app name. */
   icon?: string;
+  /** The handheld's small picture before the row (menus/icons.tsx), by name. */
+  glyph?: string;
   /**
    * Why the item is greyed just now ("select an object first"): it's built,
    * but the page isn't in a state to use it. Unset on a greyed item means
@@ -126,6 +128,11 @@ export function menuIndexForKey(key: string): number {
 /** A submenu always opens, as on the handheld, even when everything in it is greyed. */
 export function isEnabled(item: MenuItem): boolean {
   return Boolean(item.action) || Boolean(item.items);
+}
+
+/** Drawn greyed: an item with nothing to do, or a submenu whose items are all greyed (it still opens, as on the handheld). */
+export function looksOff(item: MenuItem): boolean {
+  return item.items ? item.items.every(looksOff) : !item.action;
 }
 
 // Builders keep the data files short.
@@ -167,5 +174,8 @@ export const sub = (label: string, items: MenuItem[]): MenuItem => ({ label, ite
 export const off = (label: string): MenuItem => ({ label });
 /** Built, but greyed for now, and why (the handheld greys it the same way). */
 export const na = (label: string, why: string): MenuItem => ({ label, unavailable: why });
+/** Every item greyed, and why (Data & Statistics with no lists in the problem); submenus still open. */
+export const greyAll = (m: Menu, why: string): Menu =>
+  m.map(({ action: _action, ...it }) => (it.items ? { ...it, items: greyAll(it.items, why) } : { ...it, unavailable: why }));
 /** Starts a new group: a rule above it. */
 export const rule = (item: MenuItem): MenuItem => ({ ...item, rule: true });

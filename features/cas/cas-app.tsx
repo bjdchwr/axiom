@@ -79,7 +79,7 @@ import { DefinedNames } from "./math/render";
 import { astToRow, chars, rowToLinear, type Row } from "./math/tree";
 import { calculatorContextMenu, calculatorMenu } from "./menus/calculator-menu";
 import { graphsContextMenu, graphsMenu } from "./menus/graphs-menu";
-import { clickAsKeys, MenuOverlay, menuKeyPress, openMenu, type MenuState } from "./menus/menu";
+import { clickAsKeys, MenuOverlay, menuKeyPress, openMenu, openMenuOn, type MenuState } from "./menus/menu";
 import { type Menu, type MenuAction, type MenuItem, type WizardField } from "./menus/types";
 import { paletteCommands, templateCommands, type Command } from "./menus/command-list";
 import { commandForCombo, loadPalettePrefs, withAlias, withHidden, withHotkey, type PalettePrefs } from "./menus/palette-prefs";
@@ -96,9 +96,10 @@ import { PALETTE, paletteKeyPress, pickCell, TemplatePalette } from "./menus/pal
 import { FinanceSolver, financeKeyPress, financePick, newFinance, PMT_AT, type FinanceState } from "./finance/finance-solver";
 import { openWizard, WizardDialog, wizardKeyPress, wizardPick, type WizardState } from "./menus/wizard";
 import { download, screenPng } from "./screen/capture";
-import { ADD_PAGE, BROWSE_MENU, DOC_MENU, SETTINGS_MENU } from "./menus/doc-menus";
-import { app as menuApp } from "./menus/types";
-import { BROWSE_START, BrowseScreen, browseKeyPress, targetFolder, visibleRows, type BrowseState } from "./files/browse";
+import { ADD_PAGE, browseContextMenu, browseMenu, DOC_MENU, docMenu, SETTINGS_MENU, type BrowseMenuState } from "./menus/doc-menus";
+import { ICON_PLANS, withIcons } from "./menus/icons";
+import { app as menuApp, off as menuOff, rule as menuRule, sub as menuSub } from "./menus/types";
+import { BROWSE_START, BrowseScreen, browseKeyPress, targetFolder, UNSAVED, UNSAVED_ROW, visibleRows, type BrowseState } from "./files/browse";
 import { HOME_START, HomeScreen, homeKeyPress, type HomeAction, type HomeSel } from "./files/home";
 import * as files from "./files/store";
 import { addFiles, record } from "./files/upload";
@@ -365,6 +366,8 @@ export function CasApp() {
   /** What a program has drawn (DrawLine …), over the page under a bar that says Finished once it's done; any key closes it. */
   const [basicDraw, setBasicDraw] = useState<{ ops: DrawOp[]; done: boolean } | null>(null);
   const [menu, setMenu] = useState<{ items: Menu; state: MenuState } | null>(null);
+  /** Opens a menu on its first item that isn't greyed, as the handheld does. */
+  const showMenu = useCallback((items: Menu) => setMenu({ items, state: openMenuOn(items) }), []);
   const [wizard, setWizard] = useState<WizardState | null>(null);
   // A pack's dialog closed by anything but its own buttons (Esc, Cancel, another dialog) answers null, once.
   const openDialog = wizard?.wizard;
@@ -542,7 +545,15 @@ export function CasApp() {
   const skipSave = useRef(false);
   /** New Document asked which app to start with: ADD_PAGE's answer makes the document. */
   const creatingNew = useRef(false);
-  const rows = useMemo(() => visibleRows(fileList, browse), [fileList, browse]);
+  // A document never saved sits above My Documents, as on the handheld.
+  const unsaved = !isScratch && openPath === null;
+  const rows = useMemo(() => [...(unsaved ? [UNSAVED_ROW] : []), ...visibleRows(fileList, browse)], [fileList, browse, unsaved]);
+  const browseState = (): BrowseMenuState => {
+    const r = rows[browse.sel];
+    return { row: !r || r.path === files.ROOT ? "root" : r.path === UNSAVED ? "unsaved" : r.folder ? "folder" : "file", open: Boolean(r && browse.open.includes(r.path)), clip: Boolean(browse.clip) };
+  };
+  /** Opening a row: a file loads, the unsaved document is just shown again. */
+  const openRow = (path: string) => (path === UNSAVED ? setView("doc") : void openFile(path));
   const refreshFiles = useCallback(async () => setFileList(await files.all()), []);
   const hap = useCallback((t: Parameters<typeof haptic>[0]) => setup.haptics && haptic(t), [setup.haptics, haptic]);
   useEffect(() => {
@@ -2254,7 +2265,7 @@ export function CasApp() {
     if (!(await leaveOk())) return;
     creatingNew.current = true;
     setView("new");
-    setMenu({ items: ADD_PAGE, state: openMenu() });
+    showMenu(ADD_PAGE);
   }, [leaveOk]);
 
   /** The open document (Home → Current): on screen, or back from the cache after the Scratchpad. */
@@ -2404,9 +2415,9 @@ export function CasApp() {
         void refreshFiles();
         setView("browse");
       } else if (act === "recent")
-        setMenu({ items: recent.map((r) => menuApp(files.nameOf(r), `recent:${r}`)), state: openMenu() });
+        showMenu(recent.map((r) => menuApp(files.nameOf(r), `recent:${r}`)));
       else if (act === "current") void openCurrent();
-      else if (act === "settings") setMenu({ items: SETTINGS_MENU, state: openMenu() });
+      else if (act === "settings") showMenu(SETTINGS_MENU);
       else if (act.startsWith("newWith:")) {
         const app = act.slice(8);
         const first = app === "data" ? "datastats" : app;
@@ -2979,7 +2990,7 @@ export function CasApp() {
   function askRegion(group: number, slot: number) {
     fillTarget.current = { group, slot };
     creatingNew.current = false;
-    setMenu({ items: ADD_PAGE, state: openMenu() });
+    showMenu(ADD_PAGE);
   }
 
   /** The Page Sorter's keys: choose, open, move or delete a page. */
@@ -3150,8 +3161,10 @@ export function CasApp() {
       const at = shown[p.table?.col ?? 0];
       // Link To: also the problem's list variables that aren't columns.
       const all = [...new Set([...lists, ...listNames()])].sort();
+      const col = p.cols[p.sel.col];
       return {
-        named: p.cols[p.sel.col]?.name,
+        named: col?.name,
+        empty: !col || (!col.formula && col.cells.every((c) => c === "")),
         lists: all,
         fns: fns.map((f) => ({ n: f.n, text: f.text })),
         tableFn: at ? { n: at.n, text: at.text } : undefined,
@@ -3184,6 +3197,22 @@ export function CasApp() {
         else pageKey({ k: "text", text: name });
       }
       else if (action.id === "insertProblem") setDoc(insertProblem);
+      else if (action.id === "viewBack" || action.id === "viewForward") keyRef.current({ k: action.id === "viewBack" ? "prevPage" : "nextPage" });
+      else if (action.id === "insertPageMenu") keyRef.current({ k: "insertPage" });
+      else if (action.id === "layoutSelectApp") keyRef.current({ k: "switchApp" });
+      else if (action.id === "pageDelete") restructure(deletePage(doc, doc.active), "Error: A document keeps at least one page");
+      else if (action.id === "copyright")
+        setConfirm({
+          title: "Copyright",
+          lines: [`Axiom v${__APP_VERSION__}, free software under the GNU GPL version 3 or later, made by the Axiom contributors from VCE Hub's CAS.`, "", "TI-Nspire is a trademark of Texas Instruments. Axiom isn't made, endorsed or supported by Texas Instruments."],
+          ok: () => undefined,
+        });
+      else if (action.id === "pttHelp")
+        setConfirm({
+          title: "Press-to-Test",
+          lines: ["Press-to-Test switches off the commands and files a test doesn't allow, and keeps the documents made during it apart.", "", PTT ? "Exit Press-to-Test ends it." : "Start it from Press-to-Test ▸ Start Press-to-Test..., or Home ▸ Settings."],
+          ok: () => undefined,
+        });
       else if (action.id === "editUndo" || action.id === "editRedo") stepUndo(action.id === "editUndo");
       else if (action.id === "editCopy") editOps.current.copy();
       else if (action.id === "editCut") editOps.current.cut();
@@ -3311,13 +3340,22 @@ export function CasApp() {
       else if (action.id.startsWith("browse")) {
         const r = rows[browse.sel];
         const folder = targetFolder(rows, browse.sel);
-        if (action.id === "browseNewFolder")
+        if (action.id === "browseOpen" && r) {
+          if (!r.folder) openRow(r.path);
+          else setBrowse((b) => ({ ...b, open: b.open.includes(r.path) && r.path !== files.ROOT ? b.open.filter((p) => p !== r.path && !p.startsWith(`${r.path}/`)) : [...new Set([...b.open, r.path])] }));
+        } else if (action.id === "browseExpandAll") setBrowse((b) => ({ ...b, open: [files.ROOT, ...fileList.filter((f) => f.type === "folder").map((f) => f.path)] }));
+        else if (action.id === "browseCollapseAll") setBrowse((b) => ({ ...b, open: [files.ROOT], sel: 0 }));
+        else if (action.id === "browseCut" && r && !r.folder && r.path !== UNSAVED) {
+          setBrowse((b) => ({ ...b, clip: r.path, cut: true }));
+          toast(`Cut ${r.name}`);
+        } else if (action.id === "browseDeleteAll") askDelete(fileList.filter((f) => files.parentOf(f.path) === files.ROOT).map((f) => f.path));
+        else if (action.id === "browseNewFolder")
           setWizard(openWizard({ kind: "wizard", title: "New Folder", arrows: false, fields: [{ label: "Name:", value: "" }], build: "browse:mkdir:{0}" }));
-        else if (action.id === "browseRename" && r && r.path !== files.ROOT)
+        else if (action.id === "browseRename" && r && r.path !== files.ROOT && r.path !== UNSAVED)
           setWizard(openWizard({ kind: "wizard", title: "Rename", arrows: false, fields: [{ label: "Name:", value: r.name }], build: "browse:rename:{0}" }));
         else if (action.id === "browseDelete" && r && r.path !== files.ROOT) askDelete(r.path);
-        else if (action.id === "browseCopy" && r && !r.folder) {
-          setBrowse((b) => ({ ...b, clip: r.path }));
+        else if (action.id === "browseCopy" && r && !r.folder && r.path !== UNSAVED) {
+          setBrowse((b) => ({ ...b, clip: r.path, cut: false }));
           toast(`Copied ${r.name}`);
         } else if (action.id === "browsePaste" && browse.clip) {
           const from = browse.clip;
@@ -3325,6 +3363,14 @@ export function CasApp() {
             const rec = await files.getFile(from);
             if (!rec) return;
             const name = await files.freeName(folder, files.nameOf(from));
+            // A cut file moves, once.
+            if (browse.cut) {
+              await files.rename(from, files.join(folder, name));
+              setBrowse((b) => ({ ...b, clip: null, cut: false }));
+              await refreshFiles();
+              toast.success(`Moved ${name}`);
+              return;
+            }
             // A copy is its own file: Save doesn't write it over the computer's file the original came from.
             const { handle: _handle, disk: _disk, calc: _calc, calcPending: _pending, ...copy } = rec;
             await files.put({ ...copy, path: files.join(folder, name), modified: Date.now() });
@@ -3332,7 +3378,7 @@ export function CasApp() {
             toast.success(`Pasted ${name}`);
           })().catch((err: unknown) => toast.error(`Couldn't paste: ${(err as Error).message || "the browser refused"}`));
         } else if (action.id === "browseUpload") uploadInput.current?.click();
-        else if (action.id === "browseDownload" && r && !r.folder) void downloadFile(r.path);
+        else if (action.id === "browseDownload" && r && !r.folder && r.path !== UNSAVED) void downloadFile(r.path);
         else if (action.id === "browseExportAll") {
           const lost = { dropped: 0, droppedKinds: [] as string[] };
           void files
@@ -3349,7 +3395,7 @@ export function CasApp() {
             .then((zip) => download(new Blob([zip as BlobPart], { type: "application/zip" }), `Axiom backup ${new Date().toLocaleDateString("en-CA")}.zip`))
             .catch((err: unknown) => toast.error(`Couldn't make the backup: ${(err as Error).message}`));
         else if (action.id === "browseSendHandheld") {
-          if (!r || r.folder) return;
+          if (!r || r.folder || r.path === UNSAVED) return;
           const h = connectedHandheld();
           if (!h) {
             toast("Connect the handheld first.");
@@ -3905,20 +3951,39 @@ export function CasApp() {
     [prepWizard, addPage, graphAction, pageKey, setCalc, settings, doc, setup, rows, browse, page, newDoc, writeNow, refreshFiles, showStatus, openFile, downloadFile, tnsOf, setLists, recalcLists, runPython, updatePage, startNew, closeDocument, saveDocument, isScratch, refreshLibraries, backupAll], // eslint-disable-line react-hooks/exhaustive-deps
   );
 
-  function askDelete(path: string) {
+  function askDelete(target: string | string[]) {
+    // Deleting the unsaved document throws it away, as the handheld does: back to the Scratchpad, nothing kept.
+    if (target === UNSAVED) {
+      setConfirm({
+        title: "Delete",
+        lines: ["Delete Unsaved Document?", "", "Its pages and changes are lost; this can't be undone."],
+        ok: () => {
+          setPref("current", null);
+          const loaded = load();
+          void openSaved(loaded ? { ...loaded, doc: withScratchPages(loaded.doc) } : freshScratch(), null, true).then(() => {
+            setView("browse");
+            setBrowse((b) => ({ ...b, sel: 0 }));
+          });
+        },
+      });
+      return;
+    }
+    const paths = typeof target === "string" ? [target] : target;
+    if (!paths.length) return;
+    const gone = (x: string) => paths.some((path) => x === path || x.startsWith(`${path}/`));
     setConfirm({
-      title: "Delete",
-      lines: [`Delete ${files.nameOf(path)}?`, "", "It's removed from this browser; this can't be undone."],
+      title: typeof target === "string" ? "Delete" : "Delete All",
+      lines: [typeof target === "string" ? `Delete ${files.nameOf(target)}?` : "Delete every document and folder in My Documents?", "", "It's removed from this browser; this can't be undone."],
       ok: () => {
-        void files.remove(path).then(async () => {
-          if (current.current.openPath && (current.current.openPath === path || current.current.openPath.startsWith(`${path}/`))) {
+        void Promise.all(paths.map(files.remove)).then(async () => {
+          if (current.current.openPath && gone(current.current.openPath)) {
             setPref("current", null);
             const loaded = load();
             await openSaved(loaded ? { ...loaded, doc: withScratchPages(loaded.doc) } : freshScratch(), null, true);
             setView("browse");
           }
           setRecent((r) => {
-            const next = r.filter((x) => x !== path && !x.startsWith(`${path}/`));
+            const next = r.filter((x) => !gone(x));
             setPref("recent", next);
             return next;
           });
@@ -4576,13 +4641,13 @@ export function CasApp() {
       return listsMenu(name(page.sel.col), y, page.table, prefix, result, listsInfo(page));
     }
     if (page?.kind === "datastats") {
-      return dataMenu(page, dataInfo.current);
+      return dataMenu(page, dataInfo.current, !page.x && !page.y && listNames().length === 0);
     }
     if (page?.kind === "geometry") {
       return geometryMenu(page);
     }
     if (page?.kind === "notes") {
-      return notesMenu(page);
+      return notesMenu(page, notesApi.current?.context().inBox ?? true);
     }
     if (page?.kind === "python" || page?.kind === "pyshell") {
       return page.kind === "python" ? PYTHON_MENU : SHELL_MENU;
@@ -4591,15 +4656,21 @@ export function CasApp() {
       return programMenu({ readOnly: Boolean(page.readOnly), back: prgBack.current !== null });
     }
     return page?.kind === "graphs"
-      ? graphsMenu({ axes: page.axes, entryLine: page.editing !== null, grid: page.grid, table: page.table, hideAnalytic: page.hideAnalytic, hideEndValues: page.hideEndValues, hideGuides: page.hideGuides, view: page.view, hideScale: page.hideScale })
+      ? graphsMenu({ axes: page.axes, entryLine: page.editing !== null, grid: page.grid, table: page.table, hideAnalytic: page.hideAnalytic, hideEndValues: page.hideEndValues, hideGuides: page.hideGuides, view: page.view, hideScale: page.hideScale, functions: page.functions.some((f) => f.text.trim() !== ""), traced: Boolean(page.geoTrace) })
       : calculatorMenu;
   }, [page, listsInfo]);
   // The packs' commands go in a submenu after the handheld's last item, so no handheld key moves (extend.ts).
   // extVersion: a pack added or took away a command.
-  const pageMenu = useCallback((): Menu => withPacks(handheldMenu(), ext.menu(page?.kind)), [handheldMenu, ext, page?.kind, extVersion]);
+  const pageMenu = useCallback((): Menu => {
+    const k = page?.kind;
+    const plan = k === "pyshell" ? ICON_PLANS.python : k && k in ICON_PLANS ? ICON_PLANS[k as keyof typeof ICON_PLANS] : ICON_PLANS.calculator;
+    return withPacks(withIcons(handheldMenu(), plan), ext.menu(k));
+  }, [handheldMenu, ext, page?.kind, extVersion]);
 
   // Add-ons watching the menu (Key Coach): told each move and pick, and a pick one takes isn't run.
   const menuWatchers = useRef(new Set<MenuWatcher>());
+  /** handleKey, for the menu items that are a key (View ▸ Back is ctrl ◀); set as it runs. */
+  const keyRef = useRef<(k: Key) => void>(() => undefined);
   const watchMenu = useCallback((fn: MenuWatcher) => {
     menuWatchers.current.add(fn);
     return () => void menuWatchers.current.delete(fn);
@@ -4621,6 +4692,7 @@ export function CasApp() {
 
   const handleKey = useCallback(
     (key: Key) => {
+      keyRef.current = handleKey;
       // The touchpad's click is Enter everywhere but a dialog's fields and buttons (wizard.tsx).
       const click = key.k === "click";
       if (click) key = { k: "enter" };
@@ -4746,8 +4818,10 @@ export function CasApp() {
         return;
       }
       if (view === "home") {
-        if (key.k === "menu") setMenu({ items: SETTINGS_MENU, state: openMenu() });
+        if (key.k === "menu") showMenu(SETTINGS_MENU);
         else if (key.k === "esc") void openCurrent();
+        // ctrl doc (+page) on Home starts a new document and asks for its first page, as the handheld does.
+        else if (key.k === "insertPage") homeAction("fileNew");
         else {
           const r = homeKeyPress(homeSel, key, recent.length > 0, !isScratch || Boolean(pref<Cached | null>("current", null)));
           setHomeSel(r.sel);
@@ -4756,12 +4830,13 @@ export function CasApp() {
         return;
       }
       if (view === "browse") {
-        if (key.k === "menu") setMenu({ items: BROWSE_MENU, state: openMenu() });
+        if (key.k === "menu") showMenu(withIcons(browseMenu(browseState()), ICON_PLANS.browse));
+        else if (key.k === "ctxmenu") showMenu(browseContextMenu(browseState()));
         else if (key.k === "esc") setView("home");
         else {
           const r = browseKeyPress(browse, rows, key);
           setBrowse(r.state);
-          if (r.effect && "open" in r.effect && r.effect.open) void openFile(r.effect.open);
+          if (r.effect && "open" in r.effect && r.effect.open) openRow(r.effect.open);
           if (r.effect && "delete" in r.effect && r.effect.delete) askDelete(r.effect.delete);
         }
         return;
@@ -4769,64 +4844,65 @@ export function CasApp() {
       if (key.k === "ctxmenu") {
         // ctrl menu: the context menu, where a page has one built; elsewhere the page's menu, as before.
         if (page?.kind === "lists" && !page.table) {
-          setMenu({ items: listsContextMenu(page, listsInfo(page)), state: openMenu() });
+          showMenu(listsContextMenu(page, listsInfo(page)));
           return;
         }
         if (page?.kind === "geometry") {
-          setMenu({ items: geometryContextMenu(page, recentUsed.current.geometry ?? [], [...defined].sort()), state: openMenu() });
+          showMenu(geometryContextMenu(page, recentUsed.current.geometry ?? [], [...defined].sort()));
           return;
         }
         if (page?.kind === "notes") {
           const here = notesApi.current?.context() ?? { inBox: false, selection: false, warning: false, inactive: false };
-          setMenu({ items: notesContextMenu({ ...here, variables: userVars }), state: openMenu() });
+          showMenu(notesContextMenu({ ...here, variables: userVars }));
           return;
         }
         if (page?.kind === "datastats") {
-          setMenu({ items: dataContextMenu(page, dataInfo.current, COLOUR_PALETTE), state: openMenu() });
+          showMenu(dataContextMenu(page, dataInfo.current, COLOUR_PALETTE));
           return;
         }
         if (page?.kind === "calculator") {
           const entry = page.history[page.sel?.entry ?? -1];
           const edit = page.edit;
-          setMenu({
-            items: calculatorContextMenu({
+          showMenu(
+            calculatorContextMenu({
               entry: page.sel === null,
               selection: edit.anchor !== undefined && edit.anchor !== edit.cursor.index,
               warning: Boolean(entry?.warning),
               variables: userVars,
             }),
-            state: openMenu(),
-          });
+          );
           return;
         }
         if (page?.kind === "graphs" && page.view !== "3d" && page.geo?.sel) {
           // A selected point, line or shape: its own menu, as on a Geometry page (with axes unless the view is Plane Geometry).
-          setMenu({ items: onGraphsPage(geometryContextMenu({ ...geoOfGraph(page), axes: page.view !== "plane" }, recentUsed.current.graphs ?? [], [...defined].sort())), state: openMenu() });
+          showMenu(onGraphsPage(geometryContextMenu({ ...geoOfGraph(page), axes: page.view !== "plane" }, recentUsed.current.graphs ?? [], [...defined].sort())));
           return;
         }
         if (page?.kind === "graphs" && page.view !== "3d" && !page.geo?.sel) {
           const state = { axes: page.axes, entryLine: page.editing !== null, grid: page.grid, table: page.table, view: page.view, pick: page.pick, pinAll: page.pinAll, traced: Boolean(page.geoTrace) };
-          setMenu({ items: graphsContextMenu(state, recentUsed.current.graphs ?? [], COLOUR_PALETTE), state: openMenu() });
+          showMenu(graphsContextMenu(state, recentUsed.current.graphs ?? [], COLOUR_PALETTE));
           return;
         }
       }
       if (key.k === "menu" || key.k === "ctxmenu") {
-        setMenu({ items: pageMenu(), state: openMenu() });
+        showMenu(pageMenu());
         return;
       }
       if (key.k === "doc") {
-        setMenu({ items: DOC_MENU, state: openMenu() });
+        const g = page ? groupIndex(doc, page.id) : -1;
+        const stacks = page ? undo.current.get(page.id) : undefined;
+        showMenu(withIcons(docMenu({ redo: Boolean(stacks?.future.length), layout: g < 0 ? 1 : (doc.groups![g]!.layout) }), ICON_PLANS.doc));
         return;
       }
       if (key.k === "vars") {
         // var: the problem's variables, to type one where the cursor is (or give Calculate its value).
         const names = userVars;
-        setMenu({ items: names.length ? names.map((n) => menuApp(n, `varpick:${n}`)) : [{ label: "(no variables)", unavailable: "the problem has no variables yet" }], state: openMenu() });
+        showMenu(names.length ? names.map((n) => menuApp(n, `varpick:${n}`)) : [{ label: "(no variables)", unavailable: "the problem has no variables yet" }]);
         return;
       }
       if (key.k === "insertPage") {
         creatingNew.current = false;
-        setMenu({ items: ADD_PAGE, state: openMenu() });
+        showMenu(ADD_PAGE);
         return;
       }
       if (key.k === "prevPage" || key.k === "nextPage") {
@@ -6447,7 +6523,7 @@ export function CasApp() {
               variant={view === "new" ? "doc" : view}
               pageLabels={view === "doc" ? units(doc).map((u) => pageLabel(doc, u.pages[0]!)) : []}
               active={unitOf(doc, doc.active)}
-              title={view === "home" ? "Axiom" : view === "browse" ? "My Documents" : view === "new" ? "Untitled" : `${dirty ? "*" : ""}${doc.title}`}
+              title={view === "home" ? "Axiom" : view === "browse" ? (unsaved ? "*Unsaved Document" : "My Documents") : view === "new" ? "Untitled" : `${dirty ? "*" : ""}${doc.title}`}
               onClose={() => {
                 // X closes the document (Save / No / Cancel first when it has changes) and goes back
                 // to where it was opened from; My Documents goes Home.
@@ -6570,7 +6646,7 @@ export function CasApp() {
                     const r = rows[i];
                     if (!r) return;
                     setBrowse((b) => ({ ...b, sel: i, ...(r.folder ? { open: b.open.includes(r.path) ? b.open.filter((p) => p !== r.path) : [...b.open, r.path] } : {}) }));
-                    if (!r.folder) void openFile(r.path);
+                    if (!r.folder) openRow(r.path);
                   }}
                 />
               )}
@@ -7056,29 +7132,95 @@ const PAGE_APPS: Record<Page["kind"], string> = {
   unsupported: "Unsupported",
 };
 
-/** The menu key in the Python editor and Shell. */
+/** A Python menu item that types its text (its label, unless given). */
+const py = (label: string, text = label): MenuItem => ({ label, action: { kind: "insert", text } });
+
+/** The menu key in the Python editor, as the handheld lists it; what Axiom's editor can't do yet is greyed. */
 const PYTHON_MENU: Menu = [
-  menuApp("Run", "pyRun"),
-  {
-    label: "Built-ins",
-    items: [
-      { label: "def function():", action: { kind: "insert", text: "def f(x):\n    return " } },
-      { label: "if..", action: { kind: "insert", text: "if :\n    " } },
-      { label: "for index in range(size):", action: { kind: "insert", text: "for i in range(10):\n    " } },
-      { label: "while..", action: { kind: "insert", text: "while :\n    " } },
-      { label: "print()", action: { kind: "insert", text: "print()" } },
-      { label: "input()", action: { kind: "insert", text: "input()" } },
-    ],
-  },
-  {
-    label: "Modules",
-    items: [
-      { label: "from math import *", action: { kind: "insert", text: "from math import *\n" } },
-      { label: "from random import *", action: { kind: "insert", text: "from random import *\n" } },
-      { label: "from ti_system import *", action: { kind: "insert", text: "from ti_system import *\n" } },
-      { label: "from ti_draw import *", action: { kind: "insert", text: "from ti_draw import *\n" } },
-      { label: "import ti_plotlib as plt", action: { kind: "insert", text: "import ti_plotlib as plt\n" } },
-    ],
-  },
+  menuSub("Actions", [menuApp("New...", "addPython"), menuOff("Open..."), menuOff("Create Copy..."), menuOff("Rename..."), menuOff("Close"), menuOff("Settings..."), menuOff("Install as Python module")]),
+  menuSub("Run", [menuApp("Run (Ctrl+R)", "pyRun"), menuOff("Check Syntax & Save (Ctrl+B)"), menuApp("Go to Shell", "addShell")]),
+  menuSub("Edit", [
+    menuOff("Indent (TAB)"),
+    menuOff("Dedent (Shift +TAB)"),
+    menuOff("Comment/Uncomment (Ctrl+T)"),
+    py("Insert Multi-line String", '"""\n\n"""'),
+    menuRule(menuOff("Find... (Ctrl+F)")),
+    menuOff("Replace... (Ctrl+H)"),
+    menuRule(menuOff("Go to Line... (Ctrl+G)")),
+    menuOff("Insert Line Above"),
+    menuOff("Paste Line Below"),
+    menuOff("Go to Next Line (Ctrl+Enter)"),
+  ]),
+  menuSub("Built-ins", [
+    menuSub("Functions", [py("def function():", "def f(x):\n    return "), py("return", "return ")]),
+    menuSub("Control", [
+      py("if..", "if :\n    "),
+      py("if..else..", "if :\n    \nelse:\n    "),
+      py("if..elif..else..", "if :\n    \nelif :\n    \nelse:\n    "),
+      py("for index in range(size):", "for i in range(10):\n    "),
+      py("for index in range(start,stop):", "for i in range(0,10):\n    "),
+      py("for index in range(start,stop,step):", "for i in range(0,10,1):\n    "),
+      py("for index in list:", "for i in :\n    "),
+      py("while..", "while :\n    "),
+      py("elif:", "elif :\n    "),
+      py("else:", "else:\n    "),
+    ]),
+    menuSub("Ops", [py("x=y", "="), py("x==y", "=="), py("x!=y", "!="), py("x>y", ">"), py("x>=y", ">="), py("x<y", "<"), py("x<=y", "<="), py("and", " and "), py("or", " or "), py("not", "not "), py("True"), py("False")]),
+    menuSub("Lists", [
+      py("[]"),
+      py("list()"),
+      py("len()"),
+      py("max()"),
+      py("min()"),
+      py(".append()"),
+      py(".remove()"),
+      py("range(start,stop,step)", "range(0,10,1)"),
+      py("for index in range(start,stop,step)", "for i in range(0,10,1):\n    "),
+      py(".insert()"),
+      py(".split()"),
+      py("sum()"),
+      py("sorted()"),
+      py(".sort()"),
+    ]),
+    menuSub("Type", [py("int()"), py("float()"), py("round(x,ndigits)", "round()"), py("str()"), py("complex()"), py("type()")]),
+    menuSub("I/O", [py("print()"), py("input()"), py("eval()"), py(".format()")]),
+  ]),
+  menuRule(
+    menuSub("Math", [
+      py("from math import *", "from math import *\n"),
+      menuSub("Const", [py("e"), py("pi")]),
+      menuSub("Trig", [py("radians()"), py("degrees()"), py("sin()"), py("cos()"), py("tan()"), py("asin()"), py("acos()"), py("atan()"), py("atan2(y,x)", "atan2()")]),
+      py("fabs()"),
+      py("sqrt()"),
+      py("exp()"),
+      py("pow(x,y)", "pow()"),
+      py("log(x,base)", "log()"),
+      py("fmod(x,y)", "fmod()"),
+      py("ceil()"),
+      py("floor()"),
+      py("trunc()"),
+      py("frexp()"),
+    ]),
+  ),
+  menuSub("Random", [
+    py("from random import *", "from random import *\n"),
+    menuRule(py("random()")),
+    py("uniform(min,max)", "uniform()"),
+    py("randint(min,max)", "randint()"),
+    py("choice(sequence)", "choice()"),
+    py("randrange(start,stop,step)", "randrange()"),
+    py("seed()"),
+  ]),
+  menuRule(menuSub("TI PlotLib", [py("import ti_plotlib as plt", "import ti_plotlib as plt\n"), menuRule(menuOff("Setup")), menuOff("Draw"), menuOff("Properties")])),
+  menuOff("TI Hub"),
+  menuOff("TI Rover"),
+  menuSub("More Modules", [
+    menuOff("Complex Math"),
+    menuOff("Time"),
+    menuSub("TI System", [py("from ti_system import *", "from ti_system import *\n")]),
+    menuSub("TI Draw", [py("from ti_draw import *", "from ti_draw import *\n")]),
+    menuOff("TI Image"),
+  ]),
+  menuSub("TI Draw", [py("from ti_draw import *", "from ti_draw import *\n"), menuRule(menuOff("Shape")), menuOff("Control")]),
 ];
 const SHELL_MENU: Menu = [menuApp("Clear History", "pyClear")];

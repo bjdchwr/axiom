@@ -6,6 +6,32 @@ import { openCalculator, openGraphs } from "./helpers";
 // The shell: adding a page, moving between pages, and the first thing a
 // Graphs page does with the engine (plot a function).
 describe("pages", () => {
+  test("ctrl doc on Home starts a new document that asks for its first page", async ({ app, screen }) => {
+    await app.open("/");
+    await screen.getByRole("button", "New Calculator document").waitFor();
+    const calculator = screen.getByRole("application", "CAS calculator");
+
+    await calculator.press("Control+i");
+    await screen.getByRole("menuitem", "1 Add Calculator").tap();
+
+    await expect(screen.getByRole("status")).toContainText("Page 1.1, Calculator");
+    await expect(screen.getByRole("button", /^Page 1\./)).toHaveCount(1);
+  });
+
+  test("My Documents lists an unsaved document first, and Enter opens it again", async ({ app, screen }) => {
+    await openCalculator(app, screen);
+    const calculator = screen.getByRole("application", "CAS calculator");
+    await screen.getByRole("group", "Keypad").getByRole("button", "home").tap();
+    await calculator.press("2");
+    const documents = screen.getByRole("listbox", "My Documents");
+    await documents.getByRole("option", /^Unsaved Document/).waitFor();
+
+    await calculator.press("Enter");
+
+    await expect(documents).toHaveCount(0);
+    await expect(screen.getByRole("button", "Page 1.1")).toHaveCount(1);
+  });
+
   test("adds a Graphs page from the page menu", async ({ app, screen }) => {
     await openCalculator(app, screen);
     const calculator = screen.getByRole("application", "CAS calculator");
@@ -40,5 +66,34 @@ describe("pages", () => {
 
     await expect(screen.getByRole("status")).toHaveText("Plotted f1(x)=x^(2)");
     await expect(screen.getByRole("img", /^Graph of f1\(x\)=x\^\(2\)/)).toBeVisible();
+  });
+
+  test("Graph Trace stops at a zero and says so", async ({ app, screen }) => {
+    await openGraphs(app, screen);
+    const calculator = screen.getByRole("application", "CAS calculator");
+    for (const k of ["x", "^", "2", "ArrowRight", "-", "4", "Enter"]) await calculator.press(k);
+    await screen.getByRole("group", "Keypad").getByRole("button", "menu").tap();
+    await screen.getByRole("menuitem", /Trace$/).tap();
+    await screen.getByRole("menuitem", /Graph Trace$/).tap();
+    await expect(screen.getByRole("status")).toHaveText("f1, x 0, y-intercept");
+
+    for (let i = 0; i < 10; i++) await calculator.press("ArrowRight");
+
+    await expect(screen.getByRole("status")).toHaveText("f1, x 2, zero");
+  });
+
+  test("draws a graph only on the domain given after |", async ({ app, screen }) => {
+    await openGraphs(app, screen);
+    const calculator = screen.getByRole("application", "CAS calculator");
+    for (const k of ["x", "^", "2", "ArrowRight", "-", "4", "|", "x", ">", "-", "1", "Enter"]) await calculator.press(k);
+    await screen.getByRole("group", "Keypad").getByRole("button", "menu").tap();
+    await screen.getByRole("menuitem", /Trace$/).tap();
+    await screen.getByRole("menuitem", /Graph Trace$/).tap();
+    await expect(screen.getByRole("status")).toHaveText("f1, x 0, y-intercept");
+
+    // x²−4 has a zero at −2, but not on x>−1.
+    for (let i = 0; i < 10; i++) await calculator.press("ArrowLeft");
+
+    await expect(screen.getByRole("status")).toHaveText("f1, x -2");
   });
 });

@@ -34,17 +34,24 @@ const DEFINE_VARIABLES = sub("Define Variables", [pick("Define"), { ...pick("Del
 /** A colour list for Text color or Fill color, and None. */
 const colours = (kind: "text" | "fill") => [...PALETTE.map(([name, hex]) => app(name, `notes:colour:${kind}:${hex}`)), app("None", `notes:colour:${kind}:`)];
 
+/** An item that works on the maths box at the caret: greyed elsewhere. */
+const box = (item: MenuItem, inBox: boolean): MenuItem => (inBox ? item : { ...item, action: undefined, unavailable: "put the cursor in a maths box" });
+
 /** Whether the page is a Q&A one: Hide Answer works on its answers. */
 const isQA = (p: NotesPage) => p.paras.some((para) => para.some((r) => typeof r === "object" && "text" in r && r.b && r.text.trim() === "Question:"));
 
-export const notesMenu = (page: NotesPage): Menu => [
+/**
+ * The menu key on a Notes page. Outside a maths box the handheld greys
+ * what works on one box (Evaluate, Deactivate …) and all of Math Box Options.
+ */
+export const notesMenu = (page: NotesPage, inBox = true): Menu => [
   sub("Actions", [
-    hinted(app("Evaluate", "notes:eval"), "Enter"),
-    hinted(app("Approximate", "notes:approx"), "Ctrl+Enter"),
-    app("Evaluate & Replace", "notes:evalReplace"),
-    rule(app("Deactivate", "notes:active:off")),
+    box(hinted(app("Evaluate", "notes:eval"), "Enter"), inBox),
+    box(hinted(app("Approximate", "notes:approx"), "Ctrl+Enter"), inBox),
+    box(app("Evaluate & Replace", "notes:evalReplace"), inBox),
+    rule(box(app("Deactivate", "notes:active:off"), inBox)),
     app("Deactivate All", "notes:active:all-off"),
-    app("Activate", "notes:active:on"),
+    box(app("Activate", "notes:active:on"), inBox),
     app("Activate All", "notes:active:all-on"),
   ]),
   sub("Templates", [
@@ -72,7 +79,7 @@ export const notesMenu = (page: NotesPage): Menu => [
     sub("Fill color", colours("fill")),
     sub("Text color", colours("text")),
   ]),
-  sub("Math Box Options", [app("Math Box Attributes...", "notes:attrs"), rule(app("Show Warning Info...", "notes:report:warn")), app("Show Error...", "notes:report:error")]),
+  sub("Math Box Options", [app("Math Box Attributes...", "notes:attrs"), rule(app("Show Warning Info...", "notes:report:warn")), app("Show Error...", "notes:report:error")].map((it) => box(it, inBox))),
   // The Calculator's menu from Number to Finance; Functions & Programs is the Calculator's alone.
   sub("Calculations", [DEFINE_VARIABLES, ...calculatorMenu.slice(1, 8)]),
 ];
