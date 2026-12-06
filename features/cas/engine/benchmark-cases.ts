@@ -41,6 +41,9 @@ export const CASES: Case[] = [
   A("zeros", "zeros(x^2-4,x)", "{-2,2}"),
   A("completeSquare", "completeSquare(x^2+6x+5,x)", "(x+3)^2-4"),
   A("nSolve", "nSolve(x^3=2x+1,x)", /^(x=)?(-0\.618|1\.618|-1\.?)/),
+  // The root nearest 0, a tie going to the positive one, as on the handheld.
+  A("nSolve (tie)", "nSolve(x^2=4,x)", "2."),
+  A("nSolve (tie, irrational)", "nSolve(x^4=8.2,x)", "1.69221"),
   A("polyRoots", "polyRoots(x^3-6x^2+11x-6,x)", "{1,2,3}"),
   A("cPolyRoots", "cPolyRoots(x^2+1,x)", ["{-i,i}", "{i,-i}"]),
   A("polyRemainder", "polyRemainder(x^3+1,x+2,x)", "-7"),
@@ -291,4 +294,12 @@ export const CASES: Case[] = [
   D("Prgm stores a result", "res", "6", { before: ["Define p(n)=Prgm:Local k:For k,1,n:Disp k:EndFor:n*2→res:EndPrgm", "p(3)"] }),
   D("Lock", "a:=6", undefined, { before: ["a:=5", "Lock a"], error: true }),
   D("getLockInfo", "getLockInfo(a)", "1", { before: ["a:=5", "Lock a"] }),
+  // A variable holding a value, checked on the handheld: the solvers keep it as their own, the rest put its value in.
+  D("solve, x holding a list", "solve(f(x)=-4,x)", "x=5", { before: ["{1,2}→x", "6-2x→f(x)"] }),
+  D("zeros, x holding a list", "zeros(f(x)+4,x)", "{5}", { before: ["{1,2}→x", "6-2x→f(x)"] }),
+  D("fMin, x holding a value", "fMin(x^2-2x,x)", "x=1", { before: ["3→x"] }),
+  D("nSolve, x holding a value", "nSolve(x^2=4,x)", "2.", { before: ["3→x"] }),
+  D("factor, x holding a value", "factor(x^2-4,x)", "5", { before: ["3→x"] }),
+  D("tangentLine, x holding a value", "tangentLine(x^2,x,1)", "5", { before: ["3→x"] }),
+  D("taylor, x holding a value", "taylor(sin(x),x,3)", "-3/2", { before: ["3→x"] }),
 ];

@@ -1484,7 +1484,7 @@ async function containerVars(
 /** Where each command that takes a variable takes it: d(Expr,Var), deSolve(ODE,Var,depVar) … */
 const VARIABLE_ARGS: Record<string, number[]> = {
   ...Object.fromEntries(
-    ("d derivative nDerivative ∫ integral Σ sumSeq Π seq limit lim nInt arcLen zeros fMin fMax " +
+    ("d derivative nDerivative ∫ integral Σ sumSeq Π seq limit lim nInt arcLen solve cSolve nSolve zeros cZeros fMin fMax " +
       "nfMin nfMax polyRoots cPolyRoots tangentLine normalLine taylor series dominantTerm factor cFactor expand comDenom " +
       "propFrac completeSquare seqGen")
       .split(" ")
@@ -1495,18 +1495,24 @@ const VARIABLE_ARGS: Record<string, number[]> = {
 };
 /** The suffix of a variable renamed so a stored value doesn't reach it (x_v_). */
 const FORMAL = "_v_";
-/** Commands whose answer doesn't depend on the variable: a definite integral, sum, limit, sequence. */
-const BOUND_VARIABLE = new Set(["Σ", "sumSeq", "Π", "seq", "seqGen", "limit", "lim", "nInt", "arcLen"]);
+/**
+ * Commands whose variable is their own, whatever it holds: a definite integral, sum, limit,
+ * sequence, and the solvers (with {1,2}→x, the handheld's solve(6−2x=−4,x) is x=5, zeros is {5}
+ * and fMin(x²−2x,x) is x=1).
+ */
+const BOUND_VARIABLE = new Set([
+  ..."Σ sumSeq Π seq seqGen limit lim nInt arcLen solve cSolve nSolve zeros cZeros fMin fMax nfMin nfMax polyRoots cPolyRoots".split(" "),
+]);
+/** Commands with two variables, where a stored one is still refused. */
+const TWO_VARIABLES = new Set(["impDif", "deSolve"]);
 
 /**
- * A command's variable with a value stored in it (3→x, then d(x²,x)). d() takes the
- * derivative in x and then puts x's value in, so
- * d(x²,x) is 6; nDerivative() does the same. Where the answer doesn't depend on the
- * variable (∫ with limits, Σ, limit, seq) it's renamed out of the way. Any other
- * command evaluates its arguments first, so it's handed a number where a variable
- * should be, and says so rather than answering with x's value worked in. (solve,
- * cSolve, nSolve and cZeros aren't listed: Giac keeps their unknowns as names and
- * answers them correctly.)
+ * A command's variable with a value stored in it (3→x, then d(x²,x)). Most commands
+ * work in x and then put x's value in, as the handheld does: d(x²,x) is 6,
+ * factor(x²−4,x) is 5, tangentLine(x²,x,1) is 5 and taylor(sin(x),x,3) is −3/2;
+ * nDerivative() does the same. Where the variable is the command's own (∫ with
+ * limits, Σ, limit, seq, and the solvers) it's renamed out of the way. impDif and
+ * deSolve, with two variables, still refuse one that holds a value.
  * x(6−x) is a call of the function x on the handheld: with x a variable it's
  * "Invalid implied multiply", and so is x(x+1).
  */

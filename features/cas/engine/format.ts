@@ -533,10 +533,10 @@ function dress(a: Ast, opts: FormatOptions): Ast {
     );
     if (!vals.length) return { k: "str", v: "No solution found" };
     // The handheld reports one root: the one nearest its starting guess, 0.
-    // Ties (±1.69) go to the smaller, so the answer doesn't depend on Giac's order.
+    // Ties go to the positive root, as on the handheld: nSolve(x²=4,x) is 2., nSolve(x⁴=8.2,x) is 1.69221.
     return vals.reduce((best, x) => {
       const [v, b] = [numericValue(x), numericValue(best)];
-      return Math.abs(v) < Math.abs(b) - 1e-12 || (Math.abs(Math.abs(v) - Math.abs(b)) <= 1e-12 && v < b) ? x : best;
+      return Math.abs(v) < Math.abs(b) - 1e-12 || (Math.abs(Math.abs(v) - Math.abs(b)) <= 1e-12 && v > b) ? x : best;
     });
   }
   if (hint === "completesq") return constantsRight(a);

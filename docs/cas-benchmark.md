@@ -1,6 +1,6 @@
 # Calculator benchmark
 
-237 of 237 commands give the handheld's answer (100%).
+246 of 246 commands give the handheld's answer (100%).
 
 The Calculator menu has 346 items, as the handheld's: 346 are built and 0 are greyed (not built yet).
 
@@ -22,7 +22,7 @@ The Calculator menu has 346 items, as the handheld's: 346 are built and 0 are gr
 
 Each command is typed as a student would and run through the same `evaluate()` the page uses, on the real Giac build. Regenerate with `npm run bench`.
 
-### Algebra (40/40)
+### Algebra (42/42)
 
 | Command | Typed | Answer | |
 |---|---|---|---|
@@ -37,6 +37,8 @@ Each command is typed as a student would and run through the same `evaluate()` t
 | zeros | `zeros(x^2-4,x)` | `{-2,2}` | ✓ |
 | completeSquare | `completeSquare(x^2+6x+5,x)` | `(x+3)^2-4` | ✓ |
 | nSolve | `nSolve(x^3=2x+1,x)` | `-0.618034` | ✓ |
+| nSolve (tie) | `nSolve(x^2=4,x)` | `2.` | ✓ |
+| nSolve (tie, irrational) | `nSolve(x^4=8.2,x)` | `1.69221` | ✓ |
 | polyRoots | `polyRoots(x^3-6x^2+11x-6,x)` | `{1,2,3}` | ✓ |
 | cPolyRoots | `cPolyRoots(x^2+1,x)` | `{i,-i}` | ✓ |
 | polyRemainder | `polyRemainder(x^3+1,x+2,x)` | `-7` | ✓ |
@@ -297,7 +299,7 @@ Each command is typed as a student would and run through the same `evaluate()` t
 | dbd (day first) | `dbd(101.07,106.07)` | `151` | ✓ |
 | amortTbl | `amortTbl(2,360,6,200000,-1199.1,0,12,12)` | `[[0,0.,0.,200000.][1,-1000.,-199.1,199801.][2,-999.,-200.1,199601.]]` | ✓ |
 
-### Define & variables (12/12)
+### Define & variables (19/19)
 
 | Command | Typed | Answer | |
 |---|---|---|---|
@@ -313,3 +315,10 @@ Each command is typed as a student would and run through the same `evaluate()` t
 | Prgm stores a result | `res` | `6` | ✓ |
 | Lock | `a:=6` | `Error: Variable is locked` | ✓ |
 | getLockInfo | `getLockInfo(a)` | `1` | ✓ |
+| solve, x holding a list | `solve(f(x)=-4,x)` | `x=5` | ✓ |
+| zeros, x holding a list | `zeros(f(x)+4,x)` | `{5}` | ✓ |
+| fMin, x holding a value | `fMin(x^2-2x,x)` | `x=1` | ✓ |
+| nSolve, x holding a value | `nSolve(x^2=4,x)` | `2.` | ✓ |
+| factor, x holding a value | `factor(x^2-4,x)` | `5` | ✓ |
+| tangentLine, x holding a value | `tangentLine(x^2,x,1)` | `5` | ✓ |
+| taylor, x holding a value | `taylor(sin(x),x,3)` | `-3/2` | ✓ |

@@ -43,6 +43,11 @@
 - **A post's history in its discussion,** as GitHub shows an issue's events: each change of status, title, description or tag, by its author, Axiom on the site or the roadmap, or an agent, sits between the comments with who made it and when ("Axiom changed the status from Open to Planned"). A second change of the same thing by the same person within five minutes updates that entry, or removes it if it's undone (`foldEvent`). Stored in the new `events` table (`feedback/migrations/0002_tags_and_history.sql`, which also adds `posts.tag`).
 - **Drop files on a post or comment box** to attach them: "Drop your files here" covers the box while they're dragged over it, as Axiom does over its window (`DropZone`).
 
+### Fixed
+
+- **A variable holding a value no longer breaks the solvers:** with `{1,2}→x` (a list in x, from a Lists & Spreadsheet column or a store), `6−2x→f(x)` then `solve(f(x)=−4,x)` gave `false`; it is now `x=5`, as on the handheld. solve, cSolve, nSolve, zeros, cZeros, fMin, fMax, nfMin, nfMax, polyRoots and cPolyRoots keep their variable as their own, and the commands that take a variable (factor, expand, tangentLine, taylor …) work in it and then put its value in, as `d()` already did (with `3→x`, `factor(x^2−4,x)` is 5 and `taylor(sin(x),x,3)` is −3/2). These used to stop with "Expected a variable name" (`storedVariables` in `engine/evaluate.ts`).
+- **nSolve breaks a tie towards the positive root:** `nSolve(x^2=4,x)` is 2. and `nSolve(cos(x)=0,x)` is 1.5708, as on the handheld (were −2. and −1.5708; `engine/format.ts`).
+
 ### Under the hood
 
 - `e2e.config.ts` runs on Windows and without a `.env`: it starts Vite with Node (`node_modules/vite/bin/vite.js`) after running `scripts/fetch-giac.mjs` and `scripts/copy-pyodide.mjs` itself, where it spawned `npm run dev` (`spawn npm ENOENT` on Windows), and a missing `LLM_BASE_URL` now fails only `agent.*` steps, with a message naming it, where the whole config refused to load.
