@@ -10,7 +10,7 @@
 
 Axiom is a computer algebra system (CAS) for students who use a TI-Nspire CX II CAS in class. It puts the handheld's documents, pages, menus and keys in a browser tab: no account and no install, and once loaded it works offline. Its maths is done by [Giac](https://www-fourier.univ-grenoble-alpes.fr/~parisse/giac.html), compiled to WebAssembly. It grew from [VCE Hub's open-source CAS](https://github.com/vcehub/cas).
 
-**Status:** early and in active development (v0.3.0; see [What's new](CHANGELOG.md)). The Calculator, Graphs, Geometry, Lists, Data & Statistics, Notes and Python work today. Writing `.tns` files is experimental. Read [Limits](#limits) before you rely on it.
+**Status:** early and in active development (see [What's new](CHANGELOG.md)). The Calculator, Graphs, Geometry, Lists, Data & Statistics, Notes and Python work today. Writing `.tns` files is experimental. Read [Limits](#limits) before you rely on it.
 
 ## Why Axiom
 
