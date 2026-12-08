@@ -61,6 +61,7 @@
 
 ### Fixed
 
+- **Recall Definition brings back what was typed:** after `Define f(x)=x²`, menu 1 2 put `Define f(x_p_)=x²` in the entry line, the engine's own name for the parameter, so storing it again made f ignore its argument and f(9) gave x². It now recalls `Define f(x)=x²`, and f(9) stays 81, as on the handheld (`definedFunctions` in `engine/client.ts`, which also feeds the Graphs sliders a function's parameters by their typed names). Recall Definition also opens as the handheld's pop-up list of names, enter picking one, in place of a dialog with a Name: dropdown (`recallDef` in `cas-app.tsx`); the keys are the same (menu 1 2, enter).
 - **A bracket typed before what's already there closes after it, as on the handheld:** with √(9−x) and the cursor before the 9, ( gives √((9−x)), and 2+3·4 with the cursor before the 3 gives 2+(3·4), the cursor inside; typing ) part-way through moves the closing bracket there (2+(3)·4). A command from a menu or the Catalog (sin(, solve( …) wraps what follows the same way. Before, ( put an empty pair at the cursor, so √(()9−x) (`openGroup` in `math/editor.ts`).
 - **▶Sphere and ▶Cylind work from the full value, not the one shown:** `[1.,1.,1.]▶Sphere` gave φ = 0.955316 from ρ rounded to 1.73205; it is 0.955317, as on the handheld (`engine/eval-matrix.ts`).
 - **A typed list keeps its whole numbers whole beside a decimal:** `{1.5,2}` is {1.5,2}, as on the handheld (was {1.5,2.}; `engine/translate.ts`).

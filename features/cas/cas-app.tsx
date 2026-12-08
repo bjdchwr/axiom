@@ -3232,6 +3232,7 @@ export function CasApp() {
       else if (action.kind === "template") pageKey({ k: "template", id: action.template });
       else if (action.kind === "wizard") setWizard(prepWizard(openWizard(action)));
       else if (action.id.startsWith("pack:")) ext.run(action.id.slice(5));
+      else if (action.id.startsWith("recalldef:")) void programWizard(action.id);
       else if (action.id.startsWith("varpick:")) {
         const name = action.id.slice(8);
         const m = page?.kind === "geometry" ? page.mode : null;
@@ -3928,7 +3929,9 @@ export function CasApp() {
         const sources = [...definedSources(e.saved).keys()];
         const names = action.id === "recallDef" ? [...new Set([...definedNames(e.saved), ...sources])].sort() : sources.sort();
         if (!names.length) return setError(action.id === "recallDef" ? "Error: Nothing is defined in this problem" : "Error: No programs or functions are defined in this problem");
-        const title = { prgmOpen: "Open", prgmView: "View", recallDef: "Recall Definition" }[action.id];
+        // Recall Definition is a pop-up list of the names, as on the handheld; enter on one puts its Define in the entry line.
+        if (action.id === "recallDef") return showMenu(names.map((n) => menuApp(n, `recalldef:${n}`)));
+        const title = { prgmOpen: "Open", prgmView: "View" }[action.id];
         setWizard(openWizard({ kind: "wizard", title, arrows: false, fields: [{ label: "Name:", value: names[0], options: names }], build: `${action.id.toLowerCase()}:{0}` }));
       } else if (action.id === "prgmImport" || action.id === "libShortcut") {
         void loadLibraries().then((objs) => {

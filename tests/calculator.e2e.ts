@@ -86,6 +86,19 @@ describe("calculator", () => {
     ]);
   });
 
+  test("Recall Definition brings back f(x), so f(9) is still 81 after it's stored again", async ({ app, screen }) => {
+    await openCalculator(app, screen);
+    const calculator = screen.getByRole("application", "CAS calculator");
+    for (const k of ["Control+m", "1", "1", "f", "(", "x", "ArrowRight", "=", "x", "^", "2", "Enter"]) await calculator.press(k);
+    for (const k of ["f", "(", "9", "Enter"]) await calculator.press(k);
+
+    // menu 1 2 lists the defined names; enter picks f, and enter again stores what it put in the entry line.
+    for (const k of ["Control+m", "1", "2", "Enter", "Enter"]) await calculator.press(k);
+    for (const k of ["f", "(", "9", "Enter"]) await calculator.press(k);
+
+    await expect(screen.getByRole("status")).toHaveText("f(9). Result: 81");
+  });
+
   test("a leading minus works on the last answer, shown in place of ans", async ({ app, screen }) => {
     await openCalculator(app, screen);
     const calculator = screen.getByRole("application", "CAS calculator");
