@@ -358,6 +358,7 @@ export function Keypad({
   onOpen,
   layout = "ABC",
   compact = false,
+  keyHeight,
   deviceKeyboard,
   onDeviceKeyboard,
 }: {
@@ -369,6 +370,8 @@ export function Keypad({
   layout?: KeypadLayout;
   /** The compact layout (see above). */
   compact?: boolean;
+  /** Compact's key height in px, fixed rather than fitted to the window (a preview of the keypad). */
+  keyHeight?: number;
   /** Whether the device's own keyboard is up, and the ⌨ key that toggles it (shown only when given). */
   deviceKeyboard?: boolean;
   onDeviceKeyboard?: () => void;
@@ -382,7 +385,8 @@ export function Keypad({
   const shiftOn = shift || held.shift;
   const alpha = letterRows(layout);
   const box = useRef<HTMLDivElement>(null);
-  const kh = useFitKeys(box, compact);
+  const fitted = useFitKeys(box, compact && keyHeight === undefined);
+  const kh = keyHeight ?? fitted;
 
   useEffect(() => {
     const hold = (e: KeyboardEvent, down: boolean) => {

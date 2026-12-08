@@ -158,7 +158,8 @@ import { bugReportUrl, Footer } from "./screen/footer";
 import { APP_VERSION, bundledReleases } from "./screen/changelog";
 import { connected as connectedHandheld, disconnect as disconnectHandheld, linkState, pickHandheld, subscribe as subscribeLink } from "./link/manager";
 import { baseName as handheldName } from "./link/handheld";
-import { docDefaults, loadSetup, parseSetup, SETUP_OPTIONS, TEXT_SCALE, type Setup } from "./state/setup";
+import { docDefaults, isPhone, loadSetup, parseSetup, SETUP_OPTIONS, TEXT_SCALE, type Setup } from "./state/setup";
+import { KeypadChoice } from "./screen/keypad-choice";
 import { recordStep, undoStep, type UndoStacks } from "./state/undo";
 import {
   bumpIds,
@@ -449,6 +450,11 @@ export function CasApp() {
     setSetupState(next);
     setPref("setup", next);
   }, []);
+  // A first visit on a phone asks which keypad (screen/keypad-choice.tsx), as Compact isn't everyone's: not
+  // over a lesson or shared document's link (it asks next time), nor once a setup is saved. ?welcome asks anywhere.
+  const [askKeypad, setAskKeypad] = useState(
+    () => !PTT && (new URLSearchParams(location.search).has("welcome") || (isPhone() && !location.hash && pref("setup", null) === null && !pref("keypadAsked", false))),
+  );
   /**
    * Applying a profile: its document settings go into this document and become
    * what new documents start with, and its theme and maths face are picked.
@@ -3341,8 +3347,9 @@ export function CasApp() {
               { label: "Start Up In:", value: setup.start, options: [...SETUP_OPTIONS.start] },
               { label: "Animations:", value: setup.motion, options: [...SETUP_OPTIONS.motion] },
               { label: "Sounds", value: setup.sounds ? "Yes" : "No", check: true },
+              { label: "Keypad Style:", value: setup.keypadStyle, options: [...SETUP_OPTIONS.keypadStyle] },
             ],
-            build: "setup:{0}:{1}:{2}:{3}:{4}:{5}:{6}",
+            build: "setup:{0}:{1}:{2}:{3}:{4}:{5}:{6}:{7}",
           }),
         );
       else if (action.id === "status") void showStatus();
@@ -6940,7 +6947,7 @@ export function CasApp() {
           >
             <Keypad
               {...keypadProps}
-              compact={narrow}
+              compact={narrow && setup.keypadStyle === "Compact"}
               {...(touch
                 ? {
                     deviceKeyboard: deviceKbUp,
@@ -7064,6 +7071,15 @@ export function CasApp() {
       onHotkey={(id, combo) => savePalettePrefs(withHotkey(palettePrefs, id, combo))}
       onHide={(id, hidden) => savePalettePrefs(withHidden(palettePrefs, id, hidden))}
       checkHotkey={checkHotkey}
+    />
+    <KeypadChoice
+      open={askKeypad && status !== "loading" && !splash}
+      setup={setup}
+      onDone={(choice) => {
+        if (choice) applySetup({ ...setup, ...choice });
+        setPref("keypadAsked", true);
+        setAskKeypad(false);
+      }}
     />
     <SettingsPanel open={settingsOpen} onOpenChange={setSettingsOpen} setup={setup} onChange={applySetup} extraShortcuts={settingsOpen ? ext.shortcuts() : []} theme={theme} onPickTheme={pickTheme} />
     <ChangelogPanel

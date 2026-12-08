@@ -76,4 +76,18 @@ describe("settings", () => {
 
     await expect(screen.getByRole("status")).toHaveText("1_m. Result: 3.28084*_ft");
   });
+
+  // The first visit on a phone asks which keypad (screen/keypad-choice.tsx); ?welcome asks on any device.
+  test("keeps Classic and QWERTY after they're picked in the keypad chooser", async ({ app, screen }) => {
+    await app.open("/?welcome");
+    const chooser = screen.getByRole("dialog", "Choose your keypad");
+    await chooser.getByRole("button", /^Classic/).tap();
+    await chooser.getByRole("button", /^QWERTY/).tap();
+    await screen.getByRole("button", "Settings").tap();
+    const settings = screen.getByRole("dialog", "Settings");
+
+    await expect(chooser).toBeHidden();
+    await expect(settings.getByRole("radio", "Classic")).toBeChecked();
+    await expect(settings.getByRole("radio", "QWERTY")).toBeChecked();
+  });
 });
