@@ -515,6 +515,12 @@ function dress(a: Ast, opts: FormatOptions): Ast {
   const v = vars?.[0] ?? "x";
   if (hint === "solve") return solveForm(a, vars ?? ["x"], opts.counters);
   if (hint === "zeros") {
+    // A system (zeros({…},{x,y})) answers as a matrix, one row per solution: [1 −4], not {1,−4}.
+    if ((vars?.length ?? 0) > 1) {
+      if (a.k === "list" && a.items.length && a.items.every((r) => r.k === "list"))
+        return { k: "mat", rows: a.items.map((r) => (r as { items: Ast[] }).items) };
+      return a;
+    }
     // Real zeros in ascending order, as the handheld lists them.
     const l = asList(a);
     if (l.k === "list" && l.items.every((x) => Number.isFinite(numericValue(x)))) {

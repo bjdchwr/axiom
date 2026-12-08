@@ -328,7 +328,11 @@ export function translate(input: Ast, settings: Ctx): Translation {
     } else if (core.f === "deSolve") {
       hint = "desolve";
       vars = varNames(core.args[2]);
-    } else if (core.f === "zeros" || core.f === "cZeros") hint = "zeros";
+    } else if (core.f === "zeros" || core.f === "cZeros") {
+      hint = "zeros";
+      // zeros({…},{x,y}) is a system: its answer is a matrix, one row per solution.
+      if (core.args[1]?.k === "list") vars = varNames(core.args[1]);
+    }
     else if (core.f === "taylor" || core.f === "series") hint = "series";
 
     else if (core.f === "fMin" || core.f === "fMax") {
@@ -669,13 +673,13 @@ function conjuncts(a: Ast): Ast[] {
 
 /**
  * Forms the handheld reads that Giac has no word for, rewritten before translating:
- * - solve(x=2y and x=2,x,y): the variables one by one are the list {x,y}.
+ * - solve(x=2y and x=2,x,y), zeros({x-2y,x-2},x,y): the variables one by one are the list {x,y}.
  * - Define f(t)=27ℯ^(−kt)|k=ln(3) (or :=, →): k=… is put into the body, and any
  *   other condition (|x≥0) restricts f's domain, f being undef outside it.
  */
 export function handheldForms(input: Ast): Ast {
   return mapAst(input, (a) => {
-    if (a.k === "call" && (a.f === "solve" || a.f === "cSolve") && a.args.length > 2 && a.args.slice(1).every((x) => x.k === "sym"))
+    if (a.k === "call" && (a.f === "solve" || a.f === "cSolve" || a.f === "zeros" || a.f === "cZeros") && a.args.length > 2 && a.args.slice(1).every((x) => x.k === "sym"))
       return { ...a, args: [a.args[0]!, { k: "list", items: a.args.slice(1) }] };
     if (a.k === "define") return { ...a, rhs: restricted(a.lhs, a.rhs) };
     if (a.k === "bin" && a.op === ":=" && a.a.k === "call") return { ...a, b: restricted(a.a, a.b) };
@@ -962,6 +966,16 @@ function exactCall(f: string, args: Ast[], ctx: Ctx): string {
         return g("normal", g(gf, `[${eqs.map(t).join(",")}]`, `[${vars.join(",")}]`));
       }
       return g(gf, ...A);
+    }
+    case "zeros":
+    case "cZeros": {
+      // zeros({e1,e2},{x,y}): every expression equal to 0, as a system. Giac's zeros takes one expression.
+      const [exprs, target] = args;
+      if (exprs?.k === "list" && target?.k === "list") {
+        const gf = f === "zeros" ? "solve" : "csolve";
+        return g("normal", g(gf, `[${exprs.items.map(t).join(",")}]`, `[${target.items.map(t).join(",")}]`));
+      }
+      return g(f, ...A);
     }
     case "nSolve": {
       const eq = a0 ?? "";
