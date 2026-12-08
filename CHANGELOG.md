@@ -1,7 +1,7 @@
 # Axiom changelog
 
 <!--
-  What's new reads this file from main (features/cas/screen/changelog.ts), so a
+  What's new reads this file from the release branch (features/cas/screen/changelog.ts), so a
   release's notes are right as soon as it's tagged. The newest release goes first.
 
   - A release is one `## ` heading:  ## [v0.4.0](compare link) — 2026-12-01
@@ -12,7 +12,7 @@
     promotional. A dev build's What's new opens on them; a release build never
     shows them, and a release rewrites them for the student.
   - The first image in a release, alone on its line, is the hero above its title.
-    A relative path (assets/changelog/0.4.0.png) is read from the repo on main.
+    A relative path (assets/changelog/0.4.0.png) is read from the repo on the release branch.
   - Everything else is ordinary GitHub markdown: headings, lists, tables, code,
     quotes, task lists, pictures.
   - An add-on is an ordinary markdown link to `#addon:<id>` — `[Lessons](#addon:lessons)`
@@ -21,7 +21,7 @@
   - Something live is one line of its own (features/cas/screen/changelog-embeds.tsx):
       :::keys Ctrl+Shift+↓      the keys as keycaps
       :::release v0.3.0         turns to that release's notes
-      :::file src/main.tsx      a file in the repo on main, opened on GitHub
+      :::file src/main.tsx      a file in the repo's release branch, opened on GitHub
     Outside a list (an embed ends the list it interrupts). A `- [x] …` task line
     is drawn with beUI's checkbox and reads as a record, not a to-do.
 -->
@@ -76,6 +76,7 @@
 
 ### Under the hood
 
+- **What's new reads the changelog from the `release` branch** (was `main`; `screen/changelog.ts`, `screen/changelog-panel.tsx`): `release` is now the production branch useaxiom.app and the feedback board deploy from, and `main` is the working branch (`dev` is gone).
 - `engine/number-style.ts` writes decimals in Fix n, Scientific and Engineering form (used by `formatFloat` and `decimalText` for what's shown, never for the digits held) and whole numbers in Hex or Binary; `evaluate()` sets the style for each entry and puts the previous one back. CAS Mode, Vector Format and Base change only the entry's final answer: `evaluate()` takes `nested` for the steps inside an entry, which every helper that evaluates part of an entry now passes. `engine/number-style.test.ts` covers the forms, bases and the dialog's mapping; `tests/settings.e2e.ts` checks Fix 2 and Gradian. `scripts/oracle/oracle.lua` takes `#settings:` lines to run a group of entries in other Document Settings.
 - `menus/icons.test.ts` covers where icons go, greyed items and the new doc and My Documents menus; `data/data-menu.test.ts` the Data & Statistics greying, plot by plot; `tests/pages.e2e.ts` checks ctrl doc on Home and the Unsaved Document row, and `tests/settings.e2e.ts` follows Document Settings to doc 7 2.
 - `e2e.config.ts` runs on Windows and without a `.env`: it starts Vite with Node (`node_modules/vite/bin/vite.js`) after running `scripts/fetch-giac.mjs` and `scripts/copy-pyodide.mjs` itself, where it spawned `npm run dev` (`spawn npm ENOENT` on Windows), and a missing `LLM_BASE_URL` now fails only `agent.*` steps, with a message naming it, where the whole config refused to load.

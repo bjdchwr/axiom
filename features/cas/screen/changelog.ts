@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 /**
- * What's new: CHANGELOG.md read from main (the release writes its notes as it
+ * What's new: CHANGELOG.md read from the release branch (the release writes its notes as it
  * ships) and cut into releases. A release is one `## ` heading, its version
  * linked to the changes since the release before it and followed by the day it
  * shipped. "Uncommitted" holds the next release's notes and is never shown:
@@ -8,7 +8,7 @@
  *
  * A release's first picture is its hero, drawn above the title; the rest is
  * ordinary markdown, split at its `### ` headings so the panel can bring each
- * one in on its own. Relative pictures and links point at the repo on main, so
+ * one in on its own. Relative pictures and links point at the repo on the release branch, so
  * the file can name `assets/readme/calculator.png` and mean the one that's there.
  *
  * A body is read in `blocks`: markdown, a task line (`- [x] …`, drawn with
@@ -17,11 +17,11 @@
  */
 import bundled from "../../../CHANGELOG.md?raw";
 
-const REPO = "https://raw.githubusercontent.com/notnooob/axiom/main/";
-/** The changelog on main, which a release keeps current. */
+const REPO = "https://raw.githubusercontent.com/notnooob/axiom/release/";
+/** The changelog on the release branch, which a release keeps current. */
 export const CHANGELOG_URL = `${REPO}CHANGELOG.md`;
-/** A file in the repo on main, for `:::file` to link to. */
-export const SOURCE_URL = "https://github.com/notnooob/axiom/blob/main/";
+/** A file in the repo on the release branch, for `:::file` to link to. */
+export const SOURCE_URL = "https://github.com/notnooob/axiom/blob/release/";
 /** The version this page is running, as the changelog writes it. */
 export const APP_VERSION = `v${__APP_VERSION__}`;
 
@@ -43,8 +43,8 @@ export type Release = {
   draft?: boolean;
 };
 
-/** A relative path in the markdown, read from the repo on main. */
-// A dev build reads the repo's own files, so a draft's pictures show before they're on main; tests keep main's address.
+/** A relative path in the markdown, read from the repo on the release branch. */
+// A dev build reads the repo's own files, so a draft's pictures show before they're released; tests keep the release branch's address.
 const absolute = (url: string) => (/^(?:[a-z][a-z0-9+.-]*:|\/|#)/i.test(url) ? url : (import.meta.env.MODE === "development" ? "/" : REPO) + url);
 /** `](path)` and `![alt](path)` in one pass: both name a file the same way. */
 const links = (md: string) => md.replace(/(!?\[[^\]]*\]\()([^)\s]+)((?:\s+"[^"]*")?\))/g, (_, open: string, url: string, close: string) => open + absolute(url) + close);

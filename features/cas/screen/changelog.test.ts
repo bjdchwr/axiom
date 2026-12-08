@@ -49,10 +49,10 @@ describe("the changelog", () => {
     expect(releases[1]!.url).toBeUndefined();
   });
 
-  it("takes the first picture as the hero and reads relative files from main", () => {
-    expect(releases[0]!.hero).toEqual({ src: "https://raw.githubusercontent.com/notnooob/axiom/main/assets/readme/calculator.png", alt: "The hero" });
-    expect(releases[0]!.lede).toContain("(https://raw.githubusercontent.com/notnooob/axiom/main/docs/x.md)");
-    expect(releases[0]!.sections[0]).toEqual({ title: "Added", body: "- One thing.\n- Another, with ![a picture](https://raw.githubusercontent.com/notnooob/axiom/main/assets/a.png)." });
+  it("takes the first picture as the hero and reads relative files from the release branch", () => {
+    expect(releases[0]!.hero).toEqual({ src: "https://raw.githubusercontent.com/notnooob/axiom/release/assets/readme/calculator.png", alt: "The hero" });
+    expect(releases[0]!.lede).toContain("(https://raw.githubusercontent.com/notnooob/axiom/release/docs/x.md)");
+    expect(releases[0]!.sections[0]).toEqual({ title: "Added", body: "- One thing.\n- Another, with ![a picture](https://raw.githubusercontent.com/notnooob/axiom/release/assets/a.png)." });
     // A picture further down stays where it is.
     expect(releases[0]!.sections[1]!.body).toContain("const x = 1;");
     expect(releases[1]!.hero).toBeUndefined();

@@ -11,7 +11,7 @@
  * section at a time (Added, Changed, Fixed, …), each with its own icon and
  * brought in on its own beat as the release changes.
  *
- * The copy comes from main when the modal opens (so a release's notes are right
+ * The copy comes from the release branch when the modal opens (so a release's notes are right
  * without a new build) and from the copy this build shipped with until then,
  * which is also what opens offline. "Uncommitted" never reaches the screen.
  */
@@ -139,7 +139,7 @@ export function ChangelogPanel({
   const sections = useRef<(HTMLElement | null)[]>([]);
   const reduce = useReducedMotionConfig();
 
-  // main's copy, when the modal is asked for: a release writes its notes as it
+  // The release branch's copy, when the modal is asked for: a release writes its notes as it
   // ships, so they're right without waiting for a new build. Press-to-Test
   // reads nothing from the network; this build's copy is enough there.
   useEffect(() => {
@@ -151,7 +151,7 @@ export function ChangelogPanel({
         const next = parseChangelog(md);
         if (live && next.length) setReleases(next);
       })
-      .catch(() => undefined); // Offline, or main has no changelog yet: this build's copy stands.
+      .catch(() => undefined); // Offline, or the release branch has no changelog yet: this build's copy stands.
     return () => {
       live = false;
     };
@@ -180,7 +180,7 @@ export function ChangelogPanel({
 
   useEffect(() => {
     if (release) scroller.current?.scrollTo({ top: 0 });
-    // Only a change of release scrolls: the copy from main may replace the build's
+    // Only a change of release scrolls: the release branch's copy may replace the build's
     // while the same release is being read.
   }, [release?.version]);
 
@@ -237,7 +237,7 @@ export function ChangelogPanel({
               ))}
             </SharedLayoutBg>
             <a
-              href="https://github.com/notnooob/axiom/blob/main/CHANGELOG.md"
+              href="https://github.com/notnooob/axiom/blob/release/CHANGELOG.md"
               target="_blank"
               rel="noreferrer"
               data-cuelume-navigate
