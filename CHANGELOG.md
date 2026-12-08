@@ -22,6 +22,8 @@
       :::keys Ctrl+Shift+↓      the keys as keycaps
       :::release v0.3.0         turns to that release's notes
       :::file src/main.tsx      a file in the repo's release branch, opened on GitHub
+      :::board 12               under a note that answers a post on the feedback board:
+                                "Asked for on the board", opening that post
     Outside a list (an embed ends the list it interrupts). A `- [x] …` task line
     is drawn with beUI's checkbox and reads as a record, not a to-do.
 -->
@@ -58,6 +60,14 @@
 - **Drop files on a post or comment box** to attach them: "Drop your files here" covers the box while they're dragged over it, as Axiom does over its window (`DropZone`).
 - **Parametric surfaces in 3D Graphing,** as the handheld has them: ctrl menu in 3D Graphing is now the handheld's (1 Graph Entry/Edit ▸ Function, Parametric; 2 Select From History… and 3 Attributes greyed), where it used to open the page menu, and Graph Entry/Edit ▸ Parametric (from ctrl menu or menu 3) opens xp1(t,u)=, yp1(t,u)=, zp1(t,u)= on three lines. Tab or ▼ after zp reaches the **…** button, which opens **3D Plot Parameters** (tmin, tmax, umin, umax; 0 to 2·π and 0 to π by default). The surface is drawn at true scale beside any z(x,y) ones and in its own colour (`openPSurface` in `graphs/graph-keys.ts`, `graph3dContextMenu` in `menus/graphs-menu.ts`, `graphs/graph3d.tsx`). Graph Entry/Edit ▸ Function in 3D now opens z(x,y) (it opened a 2D f(x) entry that the 3D view didn't show).
 - **Graph Trace stops at a graph's points of interest** and names them beside the trace mark, as the handheld does: each **zero**, **minimum** and **maximum** in the window and the **y-intercept** (where two meet, zero beats y-intercept beats an extremum). An arrow press that would step over one lands on it, and the next goes back to the trace's own steps (`traceStops` in `graphs/analyze.ts`, `traceMove` in `graphs/graph-keys.ts`); screen readers hear the name too. Before, the trace stepped past them in fixed steps with no label.
+
+- **Report a bug** at the foot of the page, beside Feedback, and in the notice when the maths engine doesn't load: it opens the feedback board in a new tab with a new post ready, tagged Bug report, its description holding What happened: and What I expected: to fill in, then Axiom's version, the kind of page on screen (3D Graphing told from Graphs) and the browser, each of which can be read or deleted before Post (`bugReportUrl` in `screen/footer.tsx`). The details ride in the address's fragment, which the browser never sends, and the board's composer reads them once and clears them (`draftOf` in `feedback/shared/types.ts`, `Composer` in `feedback/src/board.tsx`). Hidden in Press-to-Test, as Feedback is.
+
+:::board 5
+
+- **What's new links a note to the board post it answers:** a `:::board <number>` line under a note draws **Asked for on the board**, which opens that post on the feedback board in a new tab (only a label in Press-to-Test) (`Embed` in `screen/changelog-embeds.tsx`; the format is in this file's comment).
+
+:::board 6
 
 ### Fixed
 

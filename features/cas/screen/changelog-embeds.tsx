@@ -7,16 +7,20 @@
  *   :::keys Ctrl+Shift+K        the keys as keycaps
  *   :::release v0.3.0           a chip that turns to that release's notes
  *   :::file src/main.tsx        a file in the repo on main, opened on GitHub
+ *   :::board 12                 "Asked for on the board", opening that post on the
+ *                               feedback board (under the note it answers)
  *
  * A `:::type` line draws nothing when it names something Axiom hasn't got, as a
  * citation that points at nothing does.
  */
-import { ChevronRight, ExternalLink, FileCode2, Sparkles } from "lucide-react";
+import { ChevronRight, ExternalLink, FileCode2, MessageSquarePlus, Sparkles } from "lucide-react";
 import type { ReactNode } from "react";
 import { Tooltip } from "@/components/motion/tooltip";
 import { ADDONS } from "../addons/registry";
 import { Tile } from "../addons/addons-panel";
+import { PTT } from "../state/ptt";
 import { SOURCE_URL } from "./changelog";
+import { FEEDBACK_URL } from "./footer";
 
 /** `#addon:<id>`, which a release's markdown links to (see the file comment). */
 const ADDON = /^#addon:(.+)$/;
@@ -132,6 +136,33 @@ export function Embed({
         <FileCode2 size={13} aria-hidden className="shrink-0" />
         <span className="truncate">{arg}</span>
         <ExternalLink size={11} aria-hidden className="shrink-0" />
+      </a>
+    );
+  }
+
+  if (type === "board") {
+    const id = /^#?(\d+)$/.exec(arg)?.[1];
+    if (!id) return null;
+    // self-start: a card lays its embeds out in a column, which would stretch it.
+    const pill = "my-2 inline-flex self-start items-center gap-1.5 rounded-full border border-white/12 bg-white/[0.05] px-2.5 py-1 text-xs font-medium text-neutral-300";
+    const label = (
+      <>
+        <MessageSquarePlus size={12} aria-hidden /> Asked for on the board
+      </>
+    );
+    // Press-to-Test hides the board (screen/footer.tsx), so the note only says so.
+    if (PTT) return <span className={pill}>{label}</span>;
+    return (
+      <a
+        href={`${FEEDBACK_URL}/posts/${id}`}
+        target="_blank"
+        rel="noopener"
+        data-cuelume-navigate
+        className={`${pill} transition-colors hover:bg-white/[0.09] hover:text-foreground active:opacity-80 aria-disabled:opacity-50 aria-disabled:pointer-events-none motion-reduce:transition-none`}
+      >
+        {label}
+        <ExternalLink size={11} aria-hidden />
+        <span className="sr-only"> (post {id}, opens in a new tab)</span>
       </a>
     );
   }

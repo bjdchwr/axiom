@@ -8,14 +8,30 @@
  * no address of its own to return to. Feedback opens the feedback board
  * (feedback/, its own site) in a new tab, so the work on screen stays put;
  * Press-to-Test hides it, as nothing leaves the calculator during a test.
+ * Report a bug opens a new bug report there with the details already in it
+ * (bugReportUrl).
  */
-import { MessageSquarePlus, ShieldCheck } from "lucide-react";
+import { Bug, MessageSquarePlus, ShieldCheck } from "lucide-react";
 import { privacyHref } from "@/src/route";
 import { PTT } from "../state/ptt";
 
 export const FEEDBACK_URL = "https://feedback.useaxiom.app";
 
-export function Footer() {
+/**
+ * The board with a bug report ready to write: tagged Bug report, with Axiom's version, the kind of
+ * page and the browser under the student's own words. They ride in the fragment, which the browser
+ * never sends, so nothing leaves until Post; the board's composer reads them (feedback/src/board.tsx).
+ */
+export function bugReportUrl(app: string): string {
+  const body = `What happened: \n\nWhat I expected: \n\n---\n\n- Axiom: v${__APP_VERSION__}\n- Page: ${app}\n- Browser: ${navigator.userAgent}`;
+  return `${FEEDBACK_URL}/#${new URLSearchParams({ tag: "bug", body })}`;
+}
+
+const LINK =
+  "flex items-center gap-1.5 rounded-md underline-offset-4 transition-colors hover:text-ink hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus active:opacity-80 aria-disabled:opacity-50 aria-disabled:pointer-events-none motion-reduce:transition-none";
+
+/** `app` is the active page's app, for a bug report. */
+export function Footer({ app }: { app: string }) {
   return (
     <footer className="mt-6 flex w-full flex-col gap-2 px-1 text-[12px] text-ink/60">
       <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
@@ -26,21 +42,20 @@ export function Footer() {
         </span>
         <span className="flex items-center gap-4">
           {!PTT && (
-            <a
-              href={FEEDBACK_URL}
-              target="_blank"
-              rel="noopener"
-              className="flex items-center gap-1.5 rounded-md underline-offset-4 transition-colors hover:text-ink hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus active:opacity-80 aria-disabled:opacity-50 aria-disabled:pointer-events-none motion-reduce:transition-none"
-            >
-              <MessageSquarePlus size={13} aria-hidden />
-              Feedback
-              <span className="sr-only"> (opens in a new tab)</span>
-            </a>
+            <>
+              <a href={bugReportUrl(app)} target="_blank" rel="noopener" className={LINK}>
+                <Bug size={13} aria-hidden />
+                Report a bug
+                <span className="sr-only"> (opens in a new tab)</span>
+              </a>
+              <a href={FEEDBACK_URL} target="_blank" rel="noopener" className={LINK}>
+                <MessageSquarePlus size={13} aria-hidden />
+                Feedback
+                <span className="sr-only"> (opens in a new tab)</span>
+              </a>
+            </>
           )}
-          <a
-            href={privacyHref(location.pathname)}
-            className="flex items-center gap-1.5 rounded-md underline-offset-4 transition-colors hover:text-ink hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus active:opacity-80 aria-disabled:opacity-50 aria-disabled:pointer-events-none motion-reduce:transition-none"
-          >
+          <a href={privacyHref(location.pathname)} className={LINK}>
             <ShieldCheck size={13} aria-hidden />
             Privacy
           </a>

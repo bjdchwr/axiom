@@ -154,7 +154,7 @@ import { HandheldButton, HandheldPanel, HEADER_PILL, type Outgoing } from "./lin
 import { SettingsPanel } from "./screen/settings-panel";
 import { ProfilesMenu } from "./screen/profiles-menu";
 import { ChangelogPanel } from "./screen/changelog-panel";
-import { Footer } from "./screen/footer";
+import { bugReportUrl, Footer } from "./screen/footer";
 import { APP_VERSION, bundledReleases } from "./screen/changelog";
 import { connected as connectedHandheld, disconnect as disconnectHandheld, linkState, pickHandheld, subscribe as subscribeLink } from "./link/manager";
 import { baseName as handheldName } from "./link/handheld";
@@ -675,6 +675,8 @@ export function CasApp() {
   }, [doc, settings, writeNow]);
 
   const page = doc.pages[doc.active];
+  // The kind of page on screen, as a bug report gives it (screen/footer.tsx).
+  const pageApp = !page ? "none" : page.kind === "graphs" && page.view === "3d" ? "3D Graphing" : PAGE_APPS[page.kind];
   // The assistant's highlights that still match what they marked, and those on the page on screen.
   const shownHighlights = useMemo(() => liveHighlights(doc, highlights), [doc, highlights]);
   const pageHighlights = useMemo(() => shownHighlights.filter((h) => h.pageId === page?.id), [shownHighlights, page?.id]);
@@ -6913,6 +6915,14 @@ export function CasApp() {
               {status === "failed" && (
                 <Notice>
                   The maths engine didn&apos;t load{engine.current?.lastError ? ` (${engine.current.lastError})` : ""}. Reload the page to try again.
+                  {!PTT && (
+                    <>
+                      {" "}
+                      <a href={bugReportUrl(pageApp)} target="_blank" rel="noopener" className="pointer-events-auto underline underline-offset-2">
+                        Report a bug<span className="sr-only"> (opens in a new tab)</span>
+                      </a>
+                    </>
+                  )}
                 </Notice>
               )}
             </Screen>,
@@ -6999,7 +7009,7 @@ export function CasApp() {
           )}
         </ScreenBar>
       </div>
-      <Footer />
+      <Footer app={pageApp} />
       <input
         ref={imageInput}
         type="file"
