@@ -698,9 +698,13 @@ export function CasApp() {
   latestDoc.current = doc;
   useEffect(() => {
     const e = engine.current;
+    // A document just opened: its problem is already in the engine, so no swap. The flag is spent
+    // either way: when the opened document's problem was the one already shown this effect doesn't
+    // run for it, and a flag left over swallowed the next real switch (a new problem kept the old one's variables).
     if (opening.current !== null) {
-      if (opening.current === activeProblem) opening.current = null;
-      return;
+      const opened = opening.current;
+      opening.current = null;
+      if (opened === activeProblem) return;
     }
     const from = shownProblem.current;
     if (!e || from === activeProblem) return;
