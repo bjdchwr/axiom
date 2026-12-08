@@ -96,4 +96,24 @@ describe("pages", () => {
 
     await expect(screen.getByRole("status")).toHaveText("f1, x -2");
   });
+
+  test("a problem inserted after reopening a document starts without the old problem's variables", async ({ app, screen }) => {
+    await openCalculator(app, screen);
+    const calculator = screen.getByRole("application", "CAS calculator");
+    for (const k of "a:=5") await calculator.press(k);
+    await calculator.press("Enter");
+    await screen.getByRole("group", "Keypad").getByRole("button", "home").tap();
+    await calculator.press("2");
+    await screen.getByRole("listbox", "My Documents").getByRole("option", /^Unsaved Document/).waitFor();
+    await calculator.press("Enter");
+    await calculator.press("Control+Shift+K");
+    await screen.getByRole("dialog", "Command palette").getByRole("combobox", "Search commands").fill("Insert Problem");
+    await screen.getByRole("dialog", "Command palette").getByRole("option", /Problem/).first().tap();
+    await screen.getByRole("button", "Page 2.1").waitFor();
+
+    await calculator.press("a");
+    await calculator.press("Enter");
+
+    await expect(screen.getByRole("status")).toHaveText("a. Result: a");
+  });
 });

@@ -71,6 +71,8 @@
 - **domain( is in the Catalog** (it was missing from the A–Z list, though the engine had it; `catalog/commands.ts`).
 - **A Graphs function restricted with | is drawn only on that domain:** `x^2−4|x>−1` used to draw the whole parabola; the condition now restricts it as Define does (`fnBody` in `graphs/definitions.ts`, used by every place that defines a page's function).
 - **Brackets round one line stay at text height however deeply they nest:** in `solve(f(x)=−4,x)` the outer pair was taller than f(x)'s; brackets round a fraction or other tall content still clear it (`Grouped` in `math/render.tsx`).
+- **zeros and cZeros solve a system:** `zeros({x−2y,x−2},x,y)` gives [2 1], one row per solution, as on the handheld (it gave "Argument error"; the variables can be listed one by one or as `{x,y}`, as solve takes them; `engine/translate.ts`, `engine/format.ts`). From a pull request by Aushua.
+- **A new problem starts with no variables after a document is opened:** the first Insert ▸ Problem after opening a document (or reloading the page) kept the old problem's variables, so `f(x)` defined in 1.1 still worked in 2.1 (`cas-app.tsx`, the problem-switch effect's `opening` flag). From a pull request by Aushua.
 
 ### Under the hood
 

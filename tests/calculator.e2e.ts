@@ -170,4 +170,14 @@ describe("calculator", () => {
 
     await expect(screen.getByRole("status")).toHaveText("Page 1.1, Calculator");
   });
+
+  test("solves a system with zeros, one row per solution", async ({ app, screen }) => {
+    await openCalculator(app, screen);
+    const calculator = screen.getByRole("application", "CAS calculator");
+
+    for (const k of "zeros({x-2*y,x-2},x,y)") await calculator.press(k);
+    await calculator.press("Enter");
+
+    await expect(screen.getByRole("status")).toHaveText("zeros({x-2*y,x-2},x,y). Result: [2,1]");
+  });
 });
