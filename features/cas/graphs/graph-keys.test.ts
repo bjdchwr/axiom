@@ -2,7 +2,7 @@
 import { describe, expect, it } from "vitest";
 import type { Key } from "../keys";
 import { newPage, type GraphsPage } from "../state/document";
-import { graphKey, traceMove } from "./graph-keys";
+import { graphKey, openPSurface, PLOT_PARAMS, traceMove } from "./graph-keys";
 import { STANDARD } from "./model";
 
 const graphs = () => newPage("graphs") as GraphsPage;
@@ -22,6 +22,24 @@ describe("Graphs keys", () => {
   it("ctrl+T toggles the table", () => {
     const g = graphs();
     expect(graphKey(g, { k: "table" }).page.table).toBe(!g.table);
+  });
+});
+
+describe("3D parametric entry", () => {
+  const typed = (keys: Key[]) => {
+    let r: ReturnType<typeof graphKey> = { page: openPSurface({ ...graphs(), view: "3d" }), effect: null };
+    for (const k of keys) r = graphKey(r.page, k);
+    return r;
+  };
+  it("tab moves from xp to yp to zp, and enter plots all three over the default t and u ranges", () => {
+    const r = typed([{ k: "char", c: "t" }, { k: "tab" }, { k: "char", c: "u" }, { k: "tab" }, { k: "char", c: "1" }, { k: "enter" }]);
+    expect(r.effect).toEqual({ psurface: { n: 1, texts: ["t", "u", "1"], range: PLOT_PARAMS } });
+    expect(r.page.editing).toBeNull();
+  });
+  it("the … button after zp takes no typing, and enter on it asks for 3D Plot Parameters", () => {
+    const r = typed([{ k: "tab" }, { k: "tab" }, { k: "tab" }, { k: "char", c: "t" }, { k: "enter" }]);
+    expect(r.effect).toEqual({ plotParams: true });
+    expect(r.page.parDraft?.rows).toEqual([[], [], [], []]);
   });
 });
 

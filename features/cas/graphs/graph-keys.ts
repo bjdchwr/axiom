@@ -18,6 +18,10 @@ export type GraphEffect =
   | { de: { n: number; texts: string[] } }
   | { sequence: { n: number; texts: string[] } }
   | { surface: { n: number; text: string } }
+  /** xp(n), yp(n), zp(n) as typed, and the 3D Plot Parameters' tmin, tmax, umin, umax. */
+  | { psurface: { n: number; texts: string[]; range: string[] } }
+  /** The parametric entry's … button: open 3D Plot Parameters. */
+  | { plotParams: true }
   /** other: the second function for an intersection (the assistant names it); otherwise the first other one shown. */
   | { analyze: { type: AnalyzeKind; fn: number; other?: number; a: number; b: number } }
   | null;
@@ -86,6 +90,30 @@ export function openSurface(p: GraphsPage, n = Math.max(0, ...(p.surfaces ?? [])
   return { ...p, editing: n, entryKind: "z", parDraft: undefined, edit: E.setRow(s?.row ?? []), tool: null };
 }
 
+/** A typed definition as an entry row, as typed if it doesn't parse. */
+export function rowOf(text: string) {
+  try {
+    return astToRow(parse(text));
+  } catch {
+    return chars(text);
+  }
+}
+
+/** 3D Plot Parameters' defaults: 0 ≤ t ≤ 2π, 0 ≤ u ≤ π, as on the handheld. */
+export const PLOT_PARAMS = ["0", "2*π", "0", "π"];
+
+/**
+ * Open the 3D parametric entry on xp(n), yp(n), zp(n): the next new surface,
+ * one to edit, or (typed) what was entered before an error. Field 3 is the
+ * … button, which opens 3D Plot Parameters; its row is always empty.
+ */
+export function openPSurface(p: GraphsPage, n = Math.max(0, ...(p.psurfaces ?? []).map((s) => s.n)) + 1, typed?: { texts: string[]; range: string[] }): GraphsPage {
+  const s = (p.psurfaces ?? []).find((x) => x.n === n);
+  const rows = typed ? typed.texts.map(rowOf) : (s?.rows ?? [[], [], []]);
+  const range = typed?.range ?? s?.range.map((v) => String(Number(v.toPrecision(6)))) ?? PLOT_PARAMS;
+  return { ...p, editing: n, entryKind: "zp", parDraft: { field: 0, rows: [...rows, []], range }, edit: E.setRow(rows[0]!), tool: null };
+}
+
 const nextSeq = (p: GraphsPage) => Math.max(0, ...(p.sequences ?? []).map((s) => s.n)) + 1;
 
 /** Open the sequence entry line on u(n): the term, the initial terms, then nmin ≤ n ≤ nmax and nstep (1 to 99 in steps of 1, as on the handheld). */
@@ -122,7 +150,7 @@ function parField(p: GraphsPage, field: number): GraphsPage {
   const rows = d.rows.map((r, i) => (i === d.field ? p.edit.row : r));
   const f = (field + rows.length) % rows.length;
   // The field's contents are selected on arrival, so typing replaces them.
-  return { ...p, parDraft: { field: f, rows, fresh: true, polar: d.polar }, edit: E.setRow(rows[f]!) };
+  return { ...p, parDraft: { ...d, field: f, rows, fresh: true }, edit: E.setRow(rows[f]!) };
 }
 
 /** Open the entry line on rel(n), loaded with its current relation. */
@@ -212,8 +240,11 @@ export function graphKey(
     }
   }
 
-  if (p.editing !== null && (p.entryKind === "par" || p.entryKind === "de" || p.entryKind === "seq") && p.parDraft) {
+  if (p.editing !== null && (p.entryKind === "par" || p.entryKind === "de" || p.entryKind === "seq" || p.entryKind === "zp") && p.parDraft) {
     const field = p.parDraft.field;
+    // The 3D parametric entry's … button: Enter opens 3D Plot Parameters; it takes no typing.
+    if (p.entryKind === "zp" && field === 3 && key.k !== "tab" && key.k !== "up" && key.k !== "down" && key.k !== "esc")
+      return done({}, key.k === "enter" ? { plotParams: true } : null);
     // ↑ from a Diff Eq's first field and ↓ from its last go to the one before or after, as ↑ and ↓ step through functions.
     if (p.entryKind === "de" && ((key.k === "up" && field === 0) || (key.k === "down" && field === p.parDraft.rows.length - 1))) {
       const ns = (p.des ?? []).map((d) => d.n).sort((a, b) => a - b);
@@ -234,6 +265,10 @@ export function graphKey(
         if (p.entryKind === "de") {
           if (!texts[0]) return done({ editing: null, parDraft: undefined });
           return done({ editing: null, parDraft: undefined }, { de: { n: p.editing, texts } });
+        }
+        if (p.entryKind === "zp") {
+          if (texts.slice(0, 3).some((t) => !t)) return done({ editing: null, parDraft: undefined });
+          return done({ editing: null, parDraft: undefined }, { psurface: { n: p.editing, texts: texts.slice(0, 3), range: p.parDraft.range ?? PLOT_PARAMS } });
         }
         if (p.entryKind === "seq") {
           if (!texts[0]) return done({ editing: null, parDraft: undefined });

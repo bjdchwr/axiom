@@ -53,6 +53,8 @@ import {
   openPolar,
   openSequence,
   openSurface,
+  openPSurface,
+  rowOf,
   startZoomBox,
   zoomBoxAt,
   openRelation,
@@ -62,7 +64,7 @@ import {
 import { FunctionTable, GraphsApp, graphFunctions, type TableFn } from "./graphs/graphs-app";
 import { deDefinition, fnBody, pageDefinitions, polarXY } from "./graphs/definitions";
 import { recognise } from "./graphs/mathdraw";
-import { Graph3D, surfaceName } from "./graphs/graph3d";
+import { Graph3D, psurfaceNames, surfaceName } from "./graphs/graph3d";
 import { classify as classifyConic, feature as conicFeature, type ConicFeature } from "./graphs/conics";
 import { parseTerms, SEQ_TERMS, seqDefinition, seqName, seqTermsCommand } from "./graphs/sequence";
 import { autoScale, fnName, marksAfterEdit, parNames, sameMark, relName, STANDARD, zoomed, type Mark, type Samples, type TraceStop } from "./graphs/model";
@@ -78,7 +80,7 @@ import { fromPaste as pasted, rowToLatex, rowToMathML } from "./math/latex";
 import { DefinedNames } from "./math/render";
 import { astToRow, chars, rowToLinear, type Row } from "./math/tree";
 import { calculatorContextMenu, calculatorMenu } from "./menus/calculator-menu";
-import { graphsContextMenu, graphsMenu } from "./menus/graphs-menu";
+import { graph3dContextMenu, graphsContextMenu, graphsMenu } from "./menus/graphs-menu";
 import { clickAsKeys, MenuOverlay, menuKeyPress, openMenu, openMenuOn, type MenuState } from "./menus/menu";
 import { type Menu, type MenuAction, type MenuItem, type WizardField } from "./menus/types";
 import { paletteCommands, templateCommands, type Command } from "./menus/command-list";
@@ -1525,6 +1527,35 @@ export function CasApp() {
           }
         })();
         setGraphs((g) => ({ ...g, surfaces: [...(g.surfaces ?? []).filter((s) => s.n !== n), { n, text, row }].sort((a, b) => a.n - b.n) }));
+      } else if ("plotParams" in effect) {
+        // The … button: tmin, tmax, umin and umax, as the parametric entry holds them.
+        const r = p.parDraft?.range ?? [];
+        const fields = ["tmin =", "tmax =", "umin =", "umax ="].map((label, i) => ({ label, value: r[i] ?? "" }));
+        setWizard(openWizard({ kind: "wizard", title: "3D Plot Parameters", arrows: false, fields, build: "plotparams:{0}:{1}:{2}:{3}" }));
+      } else if ("psurface" in effect) {
+        // xp1(t,u), yp1(t,u), zp1(t,u): three engine functions, drawn over the t and u ranges worked out to numbers.
+        const { n, texts, range } = effect.psurface;
+        const fail = (msg: string) => {
+          setError(msg);
+          setGraphs((g) => openPSurface(g, n, { texts, range }));
+        };
+        let defs: string[];
+        const nums: number[] = [];
+        try {
+          defs = psurfaceNames(p.id, n).map((name, i) => `${name}(t,u):=${translate(parse(texts[i]!), settings).giac}`);
+          for (const r of range) nums.push(Number((await e.giac(`evalf(${translate(parse(r), settings).giac})`)).trim()));
+        } catch {
+          return fail("Error: Syntax");
+        }
+        const [tmin, tmax, umin, umax] = nums as [number, number, number, number];
+        if (!nums.every(Number.isFinite) || tmax <= tmin || umax <= umin) return fail("Error: Invalid t or u range");
+        for (const d of defs) {
+          if (/error/i.test(await e.giac(d))) return fail("Error: Invalid expression");
+          e.remember(d);
+        }
+        say(`Plotted xp${n}(t,u)=${texts[0]}, yp${n}(t,u)=${texts[1]}, zp${n}(t,u)=${texts[2]}`);
+        const surface = { n, texts, rows: texts.map(rowOf), range: nums };
+        setGraphs((g) => ({ ...g, psurfaces: [...(g.psurfaces ?? []).filter((s) => s.n !== n), surface].sort((a, b) => a.n - b.n) }));
       } else if ("sequence" in effect) {
         // u1(n) = f(n, u1(n−1), …), its initial terms, and the n range: an engine function and the page's entry.
         const { n, texts } = effect.sequence;
@@ -2899,7 +2930,8 @@ export function CasApp() {
       else if (id === "viewHideAxes") setGraphs((g) => ({ ...g, axes: !g.axes }));
       else if (id === "viewEntryLine")
         setGraphs((g) => (g.editing === null ? openEntry(g, nextFree(g, takenFns)) : { ...g, editing: null }));
-      else if (id === "entryFunction") setGraphs((g) => openEntry(g, nextFree(g, takenFns)));
+      // In 3D Graphing the entry line takes z(x,y), or xp, yp, zp of (t,u).
+      else if (id === "entryFunction") setGraphs((g) => (g.view === "3d" ? openSurface(g) : openEntry(g, nextFree(g, takenFns))));
       else if (id === "entryRelation") setGraphs((g) => openRelation(g));
       else if (id.startsWith("eqtpl:")) {
         const form = astToRow(parse(id.slice(6)));
@@ -2911,7 +2943,7 @@ export function CasApp() {
       else if (id === "insertSlider") {
         newSlider(page?.kind === "graphs" ? page.sliders : undefined);
       }
-      else if (id === "entryParametric") setGraphs((g) => openParametric(g, settings.angle === "deg"));
+      else if (id === "entryParametric") setGraphs((g) => (g.view === "3d" ? openPSurface(g) : openParametric(g, settings.angle === "deg")));
       else if (id === "entryPolar") setGraphs((g) => openPolar(g, settings.angle === "deg"));
       else if (id === "entrySequence") setGraphs((g) => openSequence(g));
       else if (id === "entryCustom") {
@@ -4282,6 +4314,12 @@ export function CasApp() {
         });
         return;
       }
+      if (built.startsWith("plotparams:")) {
+        // 3D Plot Parameters: kept with the parametric entry, worked out when it's plotted.
+        const range = built.slice(11).split(":").map((v) => v.trim());
+        setGraphs((g) => (g.parDraft ? { ...g, parDraft: { ...g.parDraft, range } } : g));
+        return;
+      }
       if (built.startsWith("scatter:")) {
         const [x, y] = built.slice(8).split(":").map((v) => v.trim().toLowerCase());
         if (!x || !y) return setError("Error: Choose an x list and a y list");
@@ -4860,6 +4898,10 @@ export function CasApp() {
               variables: userVars,
             }),
           );
+          return;
+        }
+        if (page?.kind === "graphs" && page.view === "3d") {
+          showMenu(graph3dContextMenu());
           return;
         }
         if (page?.kind === "graphs" && page.view !== "3d" && page.geo?.sel) {
@@ -6775,6 +6817,7 @@ export function CasApp() {
                   })}
                   onCursor={(cursor) => setGraphs((g) => ({ ...g, edit: { row: g.edit.row, cursor } }))}
                   onSelect={(a, b) => setGraphs((g) => ({ ...g, edit: selectBetween(g.edit, a, b) }))}
+                  onParams={() => void runGraphEffect(page, { plotParams: true })}
                 />
               )}
               {view === "doc" && page?.kind === "graphs" && page.view !== "3d" && (

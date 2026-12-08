@@ -240,3 +240,16 @@ export function graphsContextMenu(s: GraphsContextState, recent: { label: string
     app(s.pinAll ? "Unpin" : "Pin", "graphPinAll"),
   ];
 }
+
+/**
+ * ctrl menu in 3D Graphing, as the handheld's: the kind of graph the entry
+ * line takes, z(x, y) or xp, yp, zp of (t, u). History and Attributes aren't
+ * built yet, so they're greyed in their places.
+ */
+export function graph3dContextMenu(): Menu {
+  return [
+    sub("Graph Entry/Edit", [app("Function", "entryFunction"), app("Parametric", "entryParametric")]),
+    off("Select From History..."),
+    off("Attributes"),
+  ];
+}

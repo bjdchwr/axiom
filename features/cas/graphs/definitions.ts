@@ -7,7 +7,7 @@ import { print } from "../math/print";
 import type { GraphsPage } from "../state/document";
 import { deName, fnName, parNames, relName } from "./model";
 import { seqDefinition } from "./sequence";
-import { surfaceName } from "./graph3d";
+import { psurfaceNames, surfaceName } from "./graph3d";
 
 /**
  * A function's text as the body of its engine definition. A condition after |
@@ -57,6 +57,13 @@ export function pageDefinitions(page: GraphsPage, settings: Settings): string[] 
   for (const s of page.surfaces ?? []) {
     try {
       out.push(`${surfaceName(page.id, s.n)}(x,y):=${t(s.text)}`);
+    } catch {
+      // As above.
+    }
+  }
+  for (const s of page.psurfaces ?? []) {
+    try {
+      out.push(...psurfaceNames(page.id, s.n).map((name, i) => `${name}(t,u):=${t(s.texts[i]!)}`));
     } catch {
       // As above.
     }

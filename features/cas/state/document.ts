@@ -160,7 +160,7 @@ export type GraphsPage = {
   sliders?: Slider[];
   scatters?: ScatterPlot[];
   /** The parametric entry line's five fields (x, y, tmin, tmax, tstep), or a Diff Eq's three (f, x0, y0), while it's open; `field` is the one being edited. */
-  parDraft?: { field: number; rows: Row[]; fresh?: boolean; polar?: boolean };
+  parDraft?: { field: number; rows: Row[]; fresh?: boolean; polar?: boolean; range?: string[] };
   window: GraphWindow;
   /** Trace Step: how far one arrow press moves a trace along x; unset is Auto (a hundredth of the window). */
   traceStep?: number;
@@ -182,6 +182,8 @@ export type GraphsPage = {
   view?: "plane" | "3d";
   /** 3D Graphing's surfaces z1(x, y) …, and how the view is turned. */
   surfaces?: { n: number; text: string; row: Row; hidden?: boolean }[];
+  /** 3D Graphing's parametric surfaces xp1(t, u), yp1, zp1 …, drawn over range: tmin, tmax, umin, umax (3D Plot Parameters). */
+  psurfaces?: { n: number; texts: string[]; rows: Row[]; range: number[]; hidden?: boolean }[];
   view3d?: { yaw: number; pitch: number };
   /** View ▸ Hide Analytic Window, Hide Axes End Values and Hide Object Selection Guides. */
   hideAnalytic?: boolean;
@@ -211,7 +213,7 @@ export type GraphsPage = {
   /** The entry line: which f (or rel) it's editing, or null when hidden. */
   editing: number | null;
   /** "rel", "par" or "de" while the entry line edits a relation, a parametric or a Diff Eq, else a function. */
-  entryKind?: "rel" | "par" | "de" | "seq" | "z";
+  entryKind?: "rel" | "par" | "de" | "seq" | "z" | "zp";
   edit: EditState;
   tool: Tool | null;
   marks: Mark[];

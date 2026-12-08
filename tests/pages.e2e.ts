@@ -68,6 +68,40 @@ describe("pages", () => {
     await expect(screen.getByRole("img", /^Graph of f1\(x\)=x\^\(2\)/)).toBeVisible();
   });
 
+  test("ctrl menu ▸ Graph Entry/Edit ▸ Parametric in 3D Graphing plots xp1, yp1 and zp1 of (t, u)", async ({ app, screen }) => {
+    await openGraphs(app, screen);
+    const calculator = screen.getByRole("application", "CAS calculator");
+    await screen.getByRole("group", "Keypad").getByRole("button", "menu").tap();
+    await screen.getByRole("menuitem", /View$/).tap();
+    await screen.getByRole("menuitem", /3D Graphing$/).tap();
+    await calculator.press("Enter");
+    await calculator.press("Shift+F10");
+    await screen.getByRole("menuitem", /Graph Entry\/Edit$/).tap();
+    await screen.getByRole("menuitem", /Parametric$/).tap();
+
+    for (const k of ["t", "Tab", "u", "Tab", "t", "+", "u", "Enter"]) await calculator.press(k);
+
+    await expect(screen.getByRole("status")).toHaveText("Plotted xp1(t,u)=t, yp1(t,u)=u, zp1(t,u)=t+u");
+  });
+
+  test("the 3D parametric entry's … button opens 3D Plot Parameters with the handheld's ranges", async ({ app, screen }) => {
+    await openGraphs(app, screen);
+    const calculator = screen.getByRole("application", "CAS calculator");
+    await screen.getByRole("group", "Keypad").getByRole("button", "menu").tap();
+    await screen.getByRole("menuitem", /View$/).tap();
+    await screen.getByRole("menuitem", /3D Graphing$/).tap();
+    await calculator.press("Enter");
+    await calculator.press("Shift+F10");
+    await screen.getByRole("menuitem", /Graph Entry\/Edit$/).tap();
+    await screen.getByRole("menuitem", /Parametric$/).tap();
+
+    await screen.getByRole("button", "3D Plot Parameters").tap();
+
+    const dialog = screen.getByRole("dialog", /3D Plot Parameters/);
+    await expect(dialog).toBeVisible();
+    await expect(dialog).toContainText("2*π");
+  });
+
   test("Graph Trace stops at a zero and says so", async ({ app, screen }) => {
     await openGraphs(app, screen);
     const calculator = screen.getByRole("application", "CAS calculator");
