@@ -89,7 +89,7 @@ components/markdown.tsx       the assistant's replies (Streamdown, KaTeX), code 
 shared/lib/tokens.ts          colour palette (palette.casInk, casScreen …), one source of hex values
 shared/lib/utils.ts           cn() with tailwind-merge set up for our custom text sizes
 public/cas/worker.js          the Giac worker; public/_headers: COOP/COEP for static hosts
-public/sw.js, src/offline.ts  the service worker (offline cache of the core and the installed add-ons + COOP/COEP) and its registration;
+public/sw.js, src/offline.ts  the service worker (offline cache of the core, the installed add-ons and Python once it's on + COOP/COEP) and its registration;
                               scripts/precache.mjs lists dist/ for it after each build (vite.config.ts)
 public/manifest.webmanifest   the installed app: icons, and opening .tns/.py files (cas-app.tsx, launchQueue);
                               src/install.ts holds the browser's install prompt for Legal's Install app
@@ -190,7 +190,7 @@ Each app has a pure key or click model plus a view, so the logic can be tested w
 | Data & Statistics | `data/` | `plot.ts`, `keys.ts` | `data-app.tsx` | Draws plots from the problem's lists. |
 | Notes | `notes/` | `model.ts` | `notes-app.tsx` | A contenteditable page with maths boxes evaluated in the problem. |
 | Geometry | `geometry/` | `model.ts` | `geometry-app.tsx` | See below. |
-| Python | `python/` | n/a | `python-app.tsx` | `runner.ts` and `worker.ts` run Pyodide; `shims.ts` provides TI's `ti_draw`, `ti_system` and the other `ti_*` modules. |
+| Python | `python/` | n/a | `python-app.tsx` | `runner.ts` and `worker.ts` run Pyodide; `shims.ts` provides TI's `ti_draw`, `ti_system` and the other `ti_*` modules. Python is off until the student turns it on (`enable.tsx`, the `python` pref): only then is Pyodide downloaded and kept offline, as the service worker's `python` entry. |
 | Program Editor | `program/` | `model.ts` | `program-app.tsx` | A page that opens beside another; Store goes through the engine's `Define`, and `program-menu.ts` is its menu. |
 | Finance Solver | `finance/` | `tvm.ts` | `finance-solver.tsx` | A dialog, not a page. |
 | Catalog | `catalog/` | `commands.ts` | `catalog.tsx` | The A–Z list with syntax lines in our own words. |

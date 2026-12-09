@@ -32,6 +32,21 @@ describe("pages", () => {
     await expect(screen.getByRole("button", "Page 1.1")).toHaveCount(1);
   });
 
+  test("Python's icon asks to turn Python on, and opens a Python document once it has downloaded", async ({ app, screen }) => {
+    await app.open("/");
+    const icon = screen.getByRole("button", "New Python document");
+    const ask = screen.getByRole("dialog", "Turn on Python");
+    await icon.tap();
+    await screen.getByRole("button", "Not now").tap();
+    await ask.waitFor({ state: "hidden" });
+    await icon.tap();
+
+    await screen.getByRole("button", "Turn on Python").tap();
+
+    await expect(ask).toBeHidden({ timeout: 60000 });
+    await expect(screen.getByText("program.py")).toHaveCount(1);
+  });
+
   test("adds a Graphs page from the page menu", async ({ app, screen }) => {
     await openCalculator(app, screen);
     const calculator = screen.getByRole("application", "CAS calculator");

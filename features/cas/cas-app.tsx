@@ -160,6 +160,7 @@ import { connected as connectedHandheld, disconnect as disconnectHandheld, linkS
 import { baseName as handheldName } from "./link/handheld";
 import { docDefaults, isPhone, loadSetup, parseSetup, SETUP_OPTIONS, TEXT_SCALE, type Setup } from "./state/setup";
 import { KeypadChoice } from "./screen/keypad-choice";
+import { PythonPrompt, pythonOn } from "./python/enable";
 import { recordStep, undoStep, type UndoStacks } from "./state/undo";
 import {
   bumpIds,
@@ -455,6 +456,12 @@ export function CasApp() {
   const [askKeypad, setAskKeypad] = useState(
     () => !PTT && (new URLSearchParams(location.search).has("welcome") || (isPhone() && !location.hash && pref("setup", null) === null && !pref("keypadAsked", false))),
   );
+  // Python is off until it's turned on (python/enable.tsx): what needs it waits here while the student is asked.
+  const [pyAsk, setPyAsk] = useState<(() => void) | null>(null);
+  const pyFirst = useCallback((kind: string, go: () => void) => {
+    if ((kind === "python" || kind === "pyshell") && !PTT?.noPython && !pythonOn()) setPyAsk(() => go);
+    else go();
+  }, []);
   /**
    * Applying a profile: its document settings go into this document and become
    * what new documents start with, and its theme and maths face are picked.
@@ -1781,7 +1788,8 @@ export function CasApp() {
    * there isn't one), with the problem's programs importable by name.
    */
   const runPython = useCallback(
-    (what: { file: string } | { code: string }) => {
+    (what: { file: string } | { code: string }): void => {
+      if (!pythonOn()) return setPyAsk(() => () => runPython(what));
       const d = latestDoc.current;
       const here = d.pages[d.active];
       const problem = problemOf(here);
@@ -2474,11 +2482,11 @@ export function CasApp() {
         const first = app === "data" ? "datastats" : app;
         if (first === "calculator" || first === "graphs" || first === "lists" || first === "python" || first === "datastats" || first === "notes" || first === "geometry")
           void leaveOk().then((go) => {
-            if (go) void newDoc(first);
+            if (go) pyFirst(first, () => void newDoc(first));
           });
       }
     },
-    [newDoc, openScratchpad, recent, refreshFiles, startNew, openCurrent, leaveOk],
+    [newDoc, openScratchpad, recent, refreshFiles, startNew, openCurrent, leaveOk, pyFirst],
   );
 
   /** Zoom – Data: a window round every scatter plot's and sequence's points, with a margin, as the handheld fits data. */
@@ -3312,12 +3320,14 @@ export function CasApp() {
       else if (/^add(Calculator|Graphs|Lists|Python|Shell|Data|Notes|Geometry)$/.test(action.id)) {
         const kinds = { addCalculator: "calculator", addGraphs: "graphs", addLists: "lists", addPython: "python", addShell: "pyshell", addData: "datastats", addNotes: "notes", addGeometry: "geometry" } as const;
         const kind = kinds[action.id as keyof typeof kinds];
-        if (creatingNew.current) {
-          creatingNew.current = false;
-          void newDoc(kind === "pyshell" ? "python" : kind);
-        } else if (kind === "python") {
-          setWizard(openWizard({ kind: "wizard", title: "New", arrows: false, fields: [{ label: "Name:", value: "", hint: "program" }], build: "pynew:{0}" }));
-        } else addPage(kind);
+        const fresh = creatingNew.current;
+        creatingNew.current = false;
+        pyFirst(kind, () => {
+          if (fresh) void newDoc(kind === "pyshell" ? "python" : kind);
+          else if (kind === "python") {
+            setWizard(openWizard({ kind: "wizard", title: "New", arrows: false, fields: [{ label: "Name:", value: "", hint: "program" }], build: "pynew:{0}" }));
+          } else addPage(kind);
+        });
       } else if (action.id === "fileNew") void startNew();
       else if (action.id === "fileOpen") {
         void writeNow().then(refreshFiles);
@@ -7079,6 +7089,14 @@ export function CasApp() {
         if (choice) applySetup({ ...setup, ...choice });
         setPref("keypadAsked", true);
         setAskKeypad(false);
+      }}
+    />
+    <PythonPrompt
+      open={pyAsk !== null}
+      onDone={(on) => {
+        const go = pyAsk;
+        setPyAsk(null);
+        if (on) go?.();
       }}
     />
     <SettingsPanel open={settingsOpen} onOpenChange={setSettingsOpen} setup={setup} onChange={applySetup} extraShortcuts={settingsOpen ? ext.shortcuts() : []} theme={theme} onPickTheme={pickTheme} />
