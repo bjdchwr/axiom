@@ -1,6 +1,6 @@
 # Calculator benchmark
 
-265 of 265 commands give the handheld's answer (100%).
+266 of 266 commands give the handheld's answer (100%).
 
 The Calculator menu has 346 items, as the handheld's: 346 are built and 0 are greyed (not built yet).
 
@@ -22,13 +22,14 @@ The Calculator menu has 346 items, as the handheld's: 346 are built and 0 are gr
 
 Each command is typed as a student would and run through the same `evaluate()` the page uses, on the real Giac build. Regenerate with `npm run bench`.
 
-### Algebra (42/42)
+### Algebra (43/43)
 
 | Command | Typed | Answer | |
 |---|---|---|---|
 | solve | `solve(x^2-5x+6=0,x)` | `x=2 or x=3` | ✓ |
 | solve (system) | `solve(x+y=5 and x-y=1,{x,y})` | `x=3 and y=2` | ✓ |
 | solve (inequality) | `solve(2x-3>5,x)` | `x>4` | ✓ |
+| solve (fractions in the root) | `solve(x/m+n=x/n+m,x)` | `x=-m*n` | ✓ |
 | solve (trig, general) | `solve(sin(x)=1/2,x)` | `x=2*n1*π+π/6 or x=2*n1*π+5*π/6` | ✓ |
 | factor | `factor(x^3-8)` | `(x-2)*(x^2+2*x+4)` | ✓ |
 | factor (two variables) | `factor(x^2-y^2)` | `(x+y)*(x-y)` | ✓ |

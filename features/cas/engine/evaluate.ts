@@ -813,6 +813,9 @@ async function evaluateCore(
     // not roots at all: each is polished by Newton's method from where it is
     // and kept only if it satisfies the equation.
     if (hint === "solve" && tr.vars?.length === 1 && /\d\.\d/.test(raw)) raw = await polishRoots(withAns, raw, giac, opts.settings);
+    // A root over a sum of fractions is put over one denominator, as the handheld does:
+    // solve(x/m+n=x/n+m,x) is x=−m·n, where Giac leaves (m−n)/(1/m−1/n).
+    if (hint === "solve" && tr.vars?.length === 1 && !/\d\.\d/.test(raw)) raw = await flatRoots(raw, giac);
     // ln(0) and log(0) are undef on the handheld, not −∞.
     if (withAns.k === "call" && (withAns.f === "ln" || withAns.f === "log") && raw.trim() === "-infinity") raw = "undef";
     // A relation with nothing left to vary is true or false: x=2|x=2 is true.
@@ -1060,6 +1063,42 @@ function takeOutPower(n: number, a: number, b: number): string | undefined {
   if (out === 1 || !Number.isSafeInteger(outer)) return undefined;
   const inside = n / out ** b;
   return inside === 1 ? `${outer}` : `(${outer}*${inside}^(${a}/${b}))`;
+}
+
+/** Whether Giac text divides by a bracket that itself holds a division: (m-n)/(1/m-1/n). */
+function fractionInDenominator(s: string): boolean {
+  for (let i = s.indexOf("/("); i >= 0; i = s.indexOf("/(", i + 1)) {
+    let depth = 0;
+    for (let k = i + 1; k < s.length; k++) {
+      if (s[k] === "(") depth++;
+      else if (s[k] === ")" && --depth === 0) {
+        if (s.slice(i + 2, k).includes("/")) return true;
+        break;
+      }
+    }
+  }
+  return false;
+}
+
+/**
+ * Each root of a solve's list[…] that has a fraction in its denominator,
+ * put over one denominator by Giac's normal when that's no longer and keeps
+ * its value: −(−m+n)/(1/m−1/n) is −m·n. Other roots are left as Giac gave them.
+ */
+async function flatRoots(raw: string, giac: Giac): Promise<string> {
+  const body = /^list\[(.*)\]$/s.exec(raw.trim());
+  if (!body || !fractionInDenominator(body[1]!) || heavy(raw)) return raw;
+  const roots = splitTop(body[1]!);
+  let changed = false;
+  for (let k = 0; k < roots.length; k++) {
+    const r = roots[k]!;
+    if (!fractionInDenominator(r)) continue;
+    const n = (await giac(`normal(${r})`)).trim();
+    if (/error|undef/i.test(n) || n.length > r.length || !(await same(giac, r, n))) continue;
+    roots[k] = n;
+    changed = true;
+  }
+  return changed ? `list[${roots.join(",")}]` : raw;
 }
 
 /** Split Giac text at its top-level commas. */

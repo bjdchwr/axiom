@@ -120,6 +120,16 @@ describe("calculator", () => {
     await expect(screen.getByRole("status")).toHaveText("solve(f(x)=-4,x). Result: x=5");
   });
 
+  test("solves x/m+n=x/n+m as x=−m·n, the root put over one denominator", async ({ app, screen }) => {
+    await openCalculator(app, screen);
+    const calculator = screen.getByRole("application", "CAS calculator");
+
+    for (const k of "solve(x/m+n=x/n+m,x)") await calculator.press(k);
+    await calculator.press("Enter");
+
+    await expect(screen.getByRole("status")).toHaveText("solve(x/m+n=x/n+m,x). Result: x=-m*n");
+  });
+
   test("lists domain( in the Catalog", async ({ app, screen }) => {
     await openCalculator(app, screen);
 

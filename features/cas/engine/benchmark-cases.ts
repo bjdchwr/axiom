@@ -34,6 +34,7 @@ export const CASES: Case[] = [
   A("solve", "solve(x^2-5x+6=0,x)", "x=2 or x=3"),
   A("solve (system)", "solve(x+y=5 and x-y=1,{x,y})", "x=3 and y=2"),
   A("solve (inequality)", "solve(2x-3>5,x)", "x>4"),
+  A("solve (fractions in the root)", "solve(x/m+n=x/n+m,x)", "x=-m*n"),
   A("solve (trig, general)", "solve(sin(x)=1/2,x)", /x=/),
   A("factor", "factor(x^3-8)", "(x-2)*(x^2+2*x+4)"),
   A("factor (two variables)", "factor(x^2-y^2)", ["(x-y)*(x+y)", "(x+y)*(x-y)"]),
