@@ -64,9 +64,9 @@ const shot = async (locator, name) => {
   console.log(`captured ${name}`);
 };
 const screen = () => page.locator(".aspect-4\\/3.bg-casScreen").first();
+// An installed add-on, opened from its icon in the header.
 const addonsMenu = async (item) => {
-  await page.locator('button[aria-label="Add-ons"]').first().click();
-  await page.getByRole("menuitem", { name: item }).first().click();
+  await page.getByRole("button", { name: item, exact: true }).first().click();
 };
 
 // ── The sample board ─────────────────────────────────────────────────────────

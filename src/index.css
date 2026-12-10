@@ -305,13 +305,6 @@ body {
   }
 }
 
-/* A panel against the right edge on a wide window: the calculator moves left and narrows to the room beside it, never under it (--dock: how far in from the right the panel reaches, set in cas-app.tsx). */
-@media (min-width: 1100px) {
-  .ai-open {
-    margin-right: var(--dock);
-    max-width: min(calc(100vw - var(--dock) - 3rem), calc(var(--cas-kp) + var(--cas-h) * 4 / 3 + var(--cas-pad, 2.5rem)));
-  }
-}
 /*
   ---break---
 */

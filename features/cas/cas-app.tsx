@@ -12,6 +12,7 @@ import {
   useState,
   useSyncExternalStore,
   type ClipboardEvent,
+  type ComponentProps,
   type CSSProperties,
   type KeyboardEvent,
   type ReactNode,
@@ -19,9 +20,8 @@ import {
 import { createPortal } from "react-dom";
 import { AnimatePresence, MotionConfig, motion } from "motion/react";
 import { EASE_OUT } from "@/lib/ease";
-import { ChevronRight, Settings2 } from "lucide-react";
+import { Cable, ChevronRight, FilePlus2, Menu as MenuIcon } from "lucide-react";
 import { toast } from "@/features/cas/toast";
-import { Button } from "@/components/motion/button/base";
 import { Tooltip } from "@/components/motion/tooltip";
 import { TextShimmer } from "@/components/motion/text-shimmer";
 import { useWebHaptics } from "@/src/hooks/use-web-haptics";
@@ -110,6 +110,7 @@ import { droppedMessage, exportTns } from "./tns/export";
 import { writeToDisk } from "./files/disk";
 import { isShareFragment, readShareFragment, AXIOM_EXT, axiomFile, shareFragment } from "./files/share";
 import { ShareMenu } from "./screen/share-menu";
+import { AddonIcons, ChromeButton, Island, KeysButton, LAYOUT_SPRING, MoreMenu, PaperTabs, PhoneTabs, PictureButtons, ScreenStrip, SettingsButton, SplitPane, slotEnter, slotKind } from "./screen/layouts";
 import { importTns } from "./tns/import";
 import { ListsApp } from "./lists/lists-app";
 import { listsContextMenu, listsMenu, PALETTE as COLOUR_PALETTE, type ListsMenuInfo } from "./lists/lists-menu";
@@ -133,16 +134,16 @@ import type { StatResult } from "./engine/stats";
 import { loadStats } from "./engine/eval-stats";
 import { freeVariables, SLIDER_DIGITS, sliderStep, snap } from "./graphs/sliders";
 import { Screen } from "./screen/screen";
-import { BAR_BUTTON, EnginePill, ErrorDialog, LoadingScreen, MessageDialog, Notice, ScreenBar, SliderPrompt, type Choice, type SliderAsk } from "./screen/dialogs";
-import { loadTheme, saveTheme, THEMES, THEME_IDS, type ThemeId } from "./screen/themes";
+import { EnginePill, ErrorDialog, LoadingScreen, MessageDialog, Notice, SliderPrompt, type Choice, type SliderAsk } from "./screen/dialogs";
+import { loadTheme, saveTheme, THEMES, THEME_IDS, type Layout, type ThemeId } from "./screen/themes";
 import { applyMathFont, MATH_FONT_IDS } from "./math/font";
 import { highlightsSaid, liveHighlights, resolveHighlights, type Highlight } from "./screen/highlights";
 import type { AgentDialog } from "./addons/ai/tools";
 import type { AddonCommand, AddonModule, AddonProps, AgentHost, DocActions, DocBinding, DocInfo, ExtendApi, KeypadProps, MenuWatcher, Surface } from "./addons/api";
 import { activeAddons, ADDONS, installed, opensAs, type AddonEntry } from "./addons/registry";
-import { AddonsLauncher, AddonsPanel } from "./addons/addons-panel";
+import { AddonsPanel } from "./addons/addons-panel";
 import { AddonLinkBanner } from "./addons/link-banner";
-import { PanelWindow } from "./addons/kit/panel";
+import { LIGHT, PanelWindow } from "./addons/kit/panel";
 import { clearPrefs, clearTestPrefs, load, pref, restoreOf, save, setPref, type Saved } from "./state/persist";
 import { captureProfile, loadProfiles, sameAsProfile, saveProfiles, type Profile } from "./state/profiles";
 import { blockedCommands, parsePtt, PTT, PTT_OPTIONS, pttLines, setPtt, type PressToTest } from "./state/ptt";
@@ -150,7 +151,7 @@ import { settingsFields, settingsFrom } from "./state/doc-settings";
 import { setBlocked } from "./engine/restrict";
 import { PttPill } from "./screen/ptt-pill";
 import { placeImage, shrinkImage } from "./data/image";
-import { HandheldButton, HandheldPanel, HEADER_PILL, type Outgoing } from "./link/handheld-panel";
+import { HandheldPanel, HEADER_PILL, type Outgoing } from "./link/handheld-panel";
 import { SettingsPanel } from "./screen/settings-panel";
 import { ProfilesMenu } from "./screen/profiles-menu";
 import { ChangelogPanel } from "./screen/changelog-panel";
@@ -189,16 +190,6 @@ import {
 import { ProgramEditor } from "./program/program-app";
 import { programMenu } from "./program/program-menu";
 import * as prg from "./program/model";
-
-/**
- * The device's width: the page's column on phones; on wide screens the
- * keypad and its gap (--cas-kp), the screen and the body's padding at their
- * largest, the screen as tall as the window leaves room for (--cas-h). A theme
- * whose body has no padding of its own sets --cas-pad to 0, or the device would
- * be that much wider than the screen, with the slack left at one end.
- */
-const DEVICE_WIDTH =
-  "w-full max-w-136 [--cas-h:calc(100dvh-12.5rem)] [--cas-kp:calc(min(24rem,var(--cas-h)/2.1)+1.25rem)] lg:max-w-[calc(var(--cas-kp)+var(--cas-h)*4/3+var(--cas-pad,2.5rem))] sideways:max-w-none sideways:[--cas-h:calc(100dvh-6.75rem)]";
 
 /**
  * The last answer on the page, for ans when this visit has none yet (after a
@@ -351,6 +342,8 @@ export function CasApp() {
   // The page's theme (screen/themes.ts), kept in this browser; picked in Settings.
   const [theme, setThemeState] = useState<ThemeId>(loadTheme);
   const look = THEMES[theme];
+  /** The theme's layout: its header, the strip under the screen and where add-ons open (screen/layouts.tsx). */
+  const layout: Layout = theme;
   const pickTheme = useCallback((id: ThemeId) => {
     setThemeState(id);
     saveTheme(id);
@@ -5522,13 +5515,94 @@ export function CasApp() {
   const [surfaces, setSurfaces] = useState<Record<string, "panel" | "page" | "min">>({});
   const pageAddon = Object.keys(surfaces).find((id) => surfaces[id] === "page");
   // How far in from the right edge the panels still in their place there reach (kit/panel.tsx); one dragged away leaves the calculator be.
-  const [docked, setDocked] = useState<Record<string, number>>({});
-  const dock = pageAddon ? 0 : Math.max(0, ...Object.keys(docked).map((id) => (surfaces[id] === "panel" ? docked[id]! : 0)));
-  const aiOpen = dock > 0;
-  const tabs = !pageAddon && Object.values(surfaces).includes("min");
+  // A panel can dock on either side (dragged against the left edge): each side's widest is the room kept there.
+  const [docked, setDocked] = useState<Record<string, { px: number; side: "left" | "right" }>>({});
+  const dockOn = (side: "left" | "right") =>
+    pageAddon ? 0 : Math.max(0, ...Object.keys(docked).map((id) => (surfaces[id] === "panel" && docked[id]!.side === side ? docked[id]!.px : 0)));
+  const dock = dockOn("right");
+  const dockLeft = dockOn("left");
+  // A layout that gives panels a place of its own puts them in a slot (screen/layouts.tsx) rather than windows, with no tabs for put-away ones.
+  const slot = slotKind(layout, narrow);
+  const tabs = !pageAddon && !slot && Object.values(surfaces).includes("min");
   const immersive = useRef(false);
   immersive.current = Boolean(pageAddon);
   const surfaceFor = (id: string) => (m: Surface | "min") => setSurfaces(({ [id]: _, ...s }) => (m === "off" ? s : { ...s, [id]: m }));
+  /** Where a slot's panels go (a pane, the keypad's place, a phone's sheet), once it's drawn. */
+  const [slotEl, setSlotEl] = useState<HTMLElement | null>(null);
+  /** The add-on in front of a slot: the one last opened or picked. */
+  const [front, setFront] = useState<string | null>(null);
+  const wasOpen = useRef<Record<string, string>>({});
+  useEffect(() => {
+    const newly = Object.keys(surfaces).find((id) => surfaces[id] === "panel" && wasOpen.current[id] !== "panel");
+    if (newly) setFront(newly);
+    wasOpen.current = surfaces;
+  }, [surfaces]);
+  const slotShown = slot && front && surfaces[front] === "panel" ? front : null;
+  /** The add-ons with a panel open or put away, the latest last. */
+  const openPanels = Object.keys(surfaces).filter((id) => surfaces[id] !== "page");
+  const wideWindow = useMedia("(min-width: 1100px)");
+  // How much of the window a layout keeps clear of the calculator on each side, so it centres and sizes itself
+  // in what's left: Split's pane; a docked window (Studio, Desk, Island); Dock's window over the dock; Paper's
+  // tabs and the page pulled out beside it; Graphite's activity bar and Rail's sidebar, each with its column.
+  const SPLIT_PANE = 416;
+  const PANE = 360;
+  const railWide = useMedia("(min-width: 1280px)");
+  const railWidth = railWide ? 240 : 64;
+  const shownBeside = slotShown ? 1 : 0;
+  const layoutDock =
+    narrow
+      ? 0
+      : layout === "split"
+        ? SPLIT_PANE
+        : layout === "studio" || layout === "desk" || layout === "island"
+          ? wideWindow ? dock : 0
+          : layout === "dock"
+            ? shownBeside * 412
+            : layout === "paper"
+              ? 44 + shownBeside * 324
+              : 0;
+  const layoutLeft =
+    narrow
+      ? 0
+      : layout === "graphite"
+        ? 56 + shownBeside * PANE
+        : layout === "rail"
+          ? railWidth + shownBeside * PANE
+          : (layout === "studio" || layout === "desk" || layout === "island") && wideWindow
+            ? dockLeft
+            : 0;
+  const layoutKey = `${layoutLeft}:${layoutDock}`;
+  /** Rail on a phone: its sidebar as a drawer from the left. */
+  const [drawer, setDrawer] = useState(false);
+  /** A layout's add-on icon: open it in front, or put the front one away (a window's closes, as the header's buttons do). */
+  const toggleAddon = (id: string) => {
+    const a = addons.find((x) => x.id === id);
+    if (!a) return;
+    if (opensAs(a) !== "panel") return openAddon(id);
+    if (!slot) return surfaceFor(id)(surfaces[id] === "panel" ? "off" : "panel");
+    if (slotShown === id) return surfaceFor(id)("min");
+    surfaceFor(id)("panel");
+    setFront(id);
+  };
+  const addonOpen = (id: string) => (slot ? id in surfaces : surfaces[id] === "panel");
+  // A phone's sheet starts under the strip (Split's add-ons under its tabs), measured as the page scrolls.
+  const strip = useRef<HTMLDivElement>(null);
+  const phoneTabs = useRef<HTMLDivElement>(null);
+  const [slotTop, setSlotTop] = useState(0);
+  useLayoutEffect(() => {
+    if (!narrow) return;
+    const measure = () => {
+      const el = layout === "split" ? phoneTabs.current : strip.current;
+      if (el) setSlotTop(Math.round(el.getBoundingClientRect().bottom) + (layout === "split" ? 0 : 4));
+    };
+    measure();
+    addEventListener("scroll", measure, { passive: true });
+    addEventListener("resize", measure);
+    return () => {
+      removeEventListener("scroll", measure);
+      removeEventListener("resize", measure);
+    };
+  }, [layout, narrow, slotShown]);
   /** An add-on's panel, or its page when it has no panel. */
   const openAddon = (id: string) => {
     const a = addons.find((x) => x.id === id);
@@ -6437,6 +6511,125 @@ export function CasApp() {
     };
   };
   const linkAddon = linkWanted ? ADDONS.find((x) => x.id === linkWanted) : undefined;
+  // The layout's controls (screen/layouts.tsx), each placed where its layout puts it. The engine's dot holds
+  // a ref, so a layout shows `who` once.
+  const who = (version: boolean) => (
+    <span className="flex min-w-0 items-center gap-2.5">
+      <span className="text-[17px] font-semibold tracking-[-0.019em] text-ink">Axiom</span>
+      {version && (
+        <Tooltip content="What's new">
+          <button
+            type="button"
+            onClick={() => setChangelog({ at: APP_VERSION, single: false })}
+            aria-haspopup="dialog"
+            data-cuelume-open
+            className="-mx-1 rounded-md px-1 py-1 text-[12px] text-muted-foreground tabular-nums transition-colors hover:bg-foreground/[0.05] hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus max-sm:hidden"
+          >
+            v{__APP_VERSION__}
+          </button>
+        </Tooltip>
+      )}
+      <EnginePill ref={enginePill} status={status} hidden={splash} dot />
+    </span>
+  );
+  const icons = (o: Partial<ComponentProps<typeof AddonIcons>>) =>
+    !PTT && <AddonIcons addons={addons} isOpen={addonOpen} onToggle={toggleAddon} onBrowse={() => setAddonsOpen(true)} {...o} />;
+  const pictureButtons = <PictureButtons screen={() => screenHost.firstElementChild as HTMLElement | null} label={pageLabel(doc, doc.active)} haptics={setup.haptics} />;
+  const share = (o: { side?: "top" | "bottom"; align?: "start" | "end"; iconOnly?: boolean; className?: string }) =>
+    !PTT && (
+      <ShareMenu
+        snapshot={snapshot}
+        onDownloadTns={() => runAction({ kind: "app", id: "fileDownload" })}
+        say={say}
+        haptics={setup.haptics}
+        side={o.side ?? "top"}
+        align={o.align ?? "end"}
+        iconOnly={o.iconOnly}
+        className={o.className}
+        picture={pictureButtons}
+      />
+    );
+  const profilesEl = (o: { label?: "auto" | "icon" | "full"; side?: "top" | "bottom"; align?: "start" | "end"; className?: string }) => (
+    <ProfilesMenu
+      className={cn(HEADER_PILL, o.className)}
+      label={o.label}
+      side={o.side}
+      align={o.align}
+      profiles={profiles}
+      current={profiles.find((p) => sameAsProfile(p, settings)) ?? null}
+      onApply={applyProfile}
+      onCreate={addProfile}
+      onUpdate={updateProfile}
+      onRemove={removeProfile}
+    />
+  );
+  const more = (o: { label?: boolean; side?: "top" | "bottom"; align?: "start" | "end"; handheld?: boolean }) => (
+    <MoreMenu
+      ptt={Boolean(PTT)}
+      label={o.label}
+      side={o.side}
+      align={o.align}
+      onHandheld={o.handheld === false ? undefined : () => setHandheldOpen(true)}
+      onWhatsNew={() => setChangelog({ at: APP_VERSION, single: false })}
+      onClear={clearAll}
+    />
+  );
+  const handheldEl = (label: boolean, side?: "top" | "bottom" | "left" | "right") =>
+    !PTT && <ChromeButton name="Handheld" icon={Cable} label={label} side={side} onClick={() => setHandheldOpen(true)} aria-haspopup="dialog" className={label ? "w-full" : undefined} />;
+  const GROUP = "px-2 text-[11px] font-medium tracking-[0.08em] text-muted-foreground uppercase";
+  const deskToolbar = (
+    <div className="dark flex w-max min-w-full items-center gap-1 rounded-xl border border-white/[0.08] bg-surface px-1.5 py-1 font-sans text-foreground">
+      {!PTT && (
+        <>
+          <span className={GROUP}>Screen</span>
+          {share({ side: "bottom", align: "start" })}
+          {!narrow && pictureButtons}
+          <span aria-hidden className="mx-1 h-5 w-px bg-white/[0.1]" />
+          <span className={GROUP}>Add-ons</span>
+          {icons({ labels: true, size: 22 })}
+        </>
+      )}
+      <span className="ml-auto" />
+      {PTT && <PttPill test={PTT} />}
+      {profilesEl({ label: "full" })}
+      <SettingsButton label onClick={() => setSettingsOpen(true)} />
+      {more({ label: true })}
+    </div>
+  );
+  /** Rail's sidebar: the document, the add-ons, then the machine; folded to its icons on a narrower window. */
+  const railNav = (wide: boolean, inDrawer: boolean) => {
+    const head = "px-2.5 pt-5 pb-1.5 text-[11px] font-medium tracking-[0.08em] text-muted-foreground uppercase";
+    const row = wide ? "w-full" : undefined;
+    return (
+      <nav aria-label="Axiom" className={cn("dark flex h-full flex-col overflow-y-auto px-2 py-3 font-sans text-foreground", !wide && "items-center")}>
+        <div className={cn("flex min-h-11 items-center", wide ? "px-2 [&>span]:flex-wrap [&>span]:gap-y-1.5" : "flex-col gap-2")}>
+          {inDrawer ? (
+            <span className="text-[17px] font-semibold tracking-[-0.019em] text-ink">Axiom</span>
+          ) : wide ? (
+            who(true)
+          ) : (
+            <>
+              <img src="/icon.svg" alt="Axiom" className="size-7 rounded-[8px]" />
+              <EnginePill ref={enginePill} status={status} hidden={splash} dot />
+            </>
+          )}
+        </div>
+        {wide && <p className={head}>Document</p>}
+        {!wide && <span aria-hidden className="my-2 h-px w-6 bg-white/[0.08]" />}
+        {share({ side: "bottom", align: "start", iconOnly: !wide, className: wide ? "h-9 w-full justify-start gap-2.5 px-2.5 text-[13px] font-normal text-muted-foreground hover:text-foreground" : undefined })}
+        <ChromeButton name="Save as…" icon={FilePlus2} label={wide} side="right" className={row} onClick={() => { if (inDrawer) setDrawer(false); runAction({ kind: "app", id: "fileSaveAs" }); }} />
+        {wide && <p className={head}>Add-ons</p>}
+        {!wide && <span aria-hidden className="my-2 h-px w-6 bg-white/[0.08]" />}
+        {icons({ column: true, labels: wide, size: 22, side: "right", ...(inDrawer ? { onToggle: (id: string) => { setDrawer(false); toggleAddon(id); } } : {}) })}
+        <div className={cn("mt-auto flex flex-col gap-0.5 border-t border-white/[0.07] pt-2", wide ? "w-full" : "items-center")}>
+          {handheldEl(wide, "right")}
+          {profilesEl({ label: wide ? "full" : "icon", side: "top", align: "start", className: wide ? "w-full justify-start border-transparent" : "border-transparent" })}
+          <SettingsButton label={wide} side="right" onClick={() => setSettingsOpen(true)} />
+          {more({ label: wide, side: "top", align: "start", handheld: false })}
+        </div>
+      </nav>
+    );
+  };
   return (
     <MotionConfig reducedMotion={MOTION[setup.motion]}>
     {/* The theme's light behind the page (screen/themes.ts). */}
@@ -6445,79 +6638,117 @@ export function CasApp() {
     {/* The minimised panels' tabs get the window's bottom strip to themselves: the screen gives up their height. */}
     <div
       className={cn(
-        DEVICE_WIDTH,
+        "w-full",
+        // A phone's sizes (layoutSizes gives a wider window its own): the screen as tall as the window leaves.
+        "[--cas-h:calc(100dvh-12.5rem)] [--cas-kp:calc(min(24rem,var(--cas-h)/2.1)+1.25rem)] sideways:[--cas-h:calc(100dvh-9.5rem)]",
         !setup.showKeypad && "[--cas-kp:0px]",
-        aiOpen && "ai-open",
         tabs && "pb-10 [--cas-h:calc(100dvh-15rem)]",
+        layout === "split" && !narrow && "pt-14",
+        // The header stays at the top and the calculator centres in what's left, so a shrinking calculator never pulls the header down.
+        !narrow && "flex min-h-[calc(100dvh-2.5rem)] flex-col",
+        // Room for Dock's dock under the calculator.
+        layout === "dock" && "pb-24",
         immersive.current && "hidden",
-        look.page,
       )}
-      style={{ "--dock": `${dock}px`, ...look.vars } as CSSProperties}
+      style={{ ...look.vars, ...layoutSizes(layout, layoutDock + layoutLeft, narrow), ...(!narrow ? { paddingRight: layoutDock, paddingLeft: layoutLeft } : {}), ...(layout === "paper" ? LIGHT : {}) } as CSSProperties}
     >
-      <header className={cn("mb-4 flex flex-wrap items-center justify-between gap-x-3 gap-y-2 px-1", look.header)}>
-        <span className="flex items-baseline gap-3.5">
-          <span className="text-[17px] font-semibold tracking-[-0.019em] text-ink">Axiom</span>
-          {/* The version opens What's new: the releases, newest first. */}
-          <Tooltip content="What's new">
-            <button
-              type="button"
-              onClick={() => setChangelog({ at: APP_VERSION, single: false })}
-              aria-haspopup="dialog"
-              data-cuelume-open
-              className="-mx-1.5 rounded-md px-1.5 py-1 text-[12px] text-neutral-500 underline-offset-4 transition-colors hover:bg-white/[0.04] hover:text-neutral-300 hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus"
-            >
-              v{__APP_VERSION__}
-            </button>
-          </Tooltip>
-        </span>
-        <div className="flex flex-wrap items-center justify-end gap-2">
-          {PTT && <PttPill test={PTT} />}
-          {!PTT && <HandheldButton onClick={() => setHandheldOpen(true)} />}
-          {addons.map(
-            (a) =>
-              a.button && (
-                <Button
-                  key={a.id}
-                  variant="outline"
-                  size="sm"
-                  onClick={() => surfaceFor(a.id)(surfaces[a.id] === "panel" ? "off" : "panel")}
-                  data-cuelume-toggle
-                  aria-expanded={surfaces[a.id] === "panel"}
-                  className={HEADER_PILL}
-                >
-                  <a.icon size={14} aria-hidden />
-                  {a.button}
-                </Button>
-              ),
-          )}
-          {!PTT && <AddonsLauncher className={HEADER_PILL} addons={addons} open={surfaces} onBrowse={() => setAddonsOpen(true)} onOpen={openAddon} />}
-          <ProfilesMenu
-            className={HEADER_PILL}
-            profiles={profiles}
-            current={profiles.find((p) => sameAsProfile(p, settings)) ?? null}
-            onApply={applyProfile}
-            onCreate={addProfile}
-            onUpdate={updateProfile}
-            onRemove={removeProfile}
-          />
-          <Button
-            variant="outline"
-            size="sm"
-            onClick={() => setSettingsOpen(true)}
-            data-cuelume-open
-            aria-haspopup="dialog"
-            aria-label="Settings"
-            className={HEADER_PILL}
+      <>
+        {/* Who: Axiom, the version (What's new) and the engine's dot. Island carries the dot itself; Rail's sidebar the rest. */}
+        {layout !== "island" && !(layout === "rail" && !narrow) && (
+          <header
+            className={cn(
+              "mb-4 flex min-h-11 items-center gap-2 px-1",
+              layout === "split" && !narrow && "fixed inset-x-0 top-0 z-30 mb-0 h-14 border-b border-white/[0.08] bg-[#101214]/95 px-4 backdrop-blur-xl",
+              layout === "dock" && "opacity-80",
+            )}
           >
-            <Settings2 size={14} aria-hidden />
-            {/* The header's own width is the device's: below lg its buttons keep only their icons. */}
-            <span aria-hidden className="max-lg:hidden">Settings</span>
-          </Button>
-          <EnginePill ref={enginePill} status={status} hidden={splash} />
+            {layout === "rail" && <ChromeButton name="Menu" icon={MenuIcon} onClick={() => setDrawer(true)} aria-expanded={drawer} />}
+            {who(true)}
+            {/* Moves aside with the calculator when a panel docks, on the same spring. */}
+            <motion.div layout="position" layoutDependency={layoutKey} transition={LAYOUT_SPRING} className="ml-auto flex items-center gap-1">
+              {PTT && <PttPill test={PTT} />}
+              {(layout === "studio" || layout === "split") && icons({ size: narrow ? 24 : 26 })}
+              {layout === "graphite" && !narrow && share({ side: "bottom" })}
+              {layout === "paper" && (
+                <>
+                  {share({ side: "bottom", iconOnly: narrow })}
+                  {!narrow && profilesEl({ label: "full" })}
+                  {!narrow && <SettingsButton label onClick={() => setSettingsOpen(true)} />}
+                  {more({ label: !narrow })}
+                </>
+              )}
+              {(layout === "studio" || layout === "split" || layout === "deck") && (
+                <>
+                  <span aria-hidden className="mx-1 h-5 w-px bg-white/[0.1] max-lg:hidden" />
+                  <span className="max-lg:hidden">{profilesEl({})}</span>
+                  <SettingsButton onClick={() => setSettingsOpen(true)} />
+                  {more({})}
+                </>
+              )}
+            </motion.div>
+          </header>
+        )}
+        {/* Island: the page's only chrome, centred over the calculator. */}
+        {layout === "island" && (
+          <motion.div layout="position" layoutDependency={layoutKey} transition={LAYOUT_SPRING} className="relative z-40 mb-4 h-11">
+            <Island
+              addons={addons}
+              isOpen={addonOpen}
+              onToggle={toggleAddon}
+              onBrowse={() => setAddonsOpen(true)}
+              label={pageLabel(doc, doc.active)}
+              engine={<EnginePill ref={enginePill} status={status} hidden={splash} dot />}
+              ptt={PTT ? <PttPill test={PTT} /> : null}
+              controls={
+                <>
+                  {share({ side: "bottom", align: "start" })}
+                  {profilesEl({ label: "full", align: "start" })}
+                  <SettingsButton label onClick={() => setSettingsOpen(true)} />
+                  {!PTT && <ChromeButton name="Handheld" icon={Cable} label onClick={() => setHandheldOpen(true)} aria-haspopup="dialog" />}
+                  <span className="ml-auto" />
+                  {more({ label: true })}
+                </>
+              }
+            />
+          </motion.div>
+        )}
+        {/* Desk: every action in one labelled toolbar, before the work. */}
+        {layout === "desk" && narrow && <div className="mb-2 overflow-x-auto">{deskToolbar}</div>}
+        {/* Paper on a phone: the add-ons as folder tabs over the screen. */}
+        {layout === "paper" && narrow && !PTT && <PaperTabs addons={addons} isOpen={addonOpen} onToggle={toggleAddon} row />}
+        </>
+      {layout === "split" && narrow && (
+        <div ref={phoneTabs} className="mb-2">
+          <PhoneTabs
+            addons={addons}
+            open={openPanels}
+            shown={slotShown}
+            onPick={(id) => {
+              if (surfaces[id] !== "panel") surfaceFor(id)("panel");
+              setFront(id);
+            }}
+            onCalculator={() => setFront(null)}
+          />
         </div>
-      </header>
+      )}
       {/* The calculator settles in once, as the page opens. */}
-      <motion.div initial={{ opacity: 0, scale: 0.97 }} animate={{ opacity: 1, scale: 1 }} transition={{ duration: 0.28, ease: EASE_OUT }} className={look.work}>
+      {/* The layout sizes the calculator to the room it has, so a docked panel shrinks it whole (no gap under the
+          screen); the move is one transform on the docked panel's spring, so nothing inside it reflows on the way. */}
+      <motion.div
+        initial={{ opacity: 0, scale: 0.97 }}
+        animate={{ opacity: 1, scale: 1 }}
+        transition={{ duration: 0.28, ease: EASE_OUT, layout: LAYOUT_SPRING }}
+        {...(!narrow ? { layout: true, layoutDependency: layoutKey } : {})}
+        className={cn(
+          "mx-auto w-full max-w-136 sideways:max-w-none",
+          !narrow && "my-auto",
+          layout !== "deck" && "lg:max-w-[calc(var(--cas-kp)+var(--cas-h)*4/3+2.5rem)]",
+          layout === "deck" && "lg:max-w-[calc(var(--cas-h)*4/3+2.5rem)]",
+          // Paper's page and tabs stand behind the device, in its own stacking order.
+          layout === "paper" && "relative isolate",
+        )}
+      >
+      {layout === "desk" && !narrow && <div className="mb-3 overflow-x-auto rounded-xl">{deskToolbar}</div>}
       <div
         ref={root}
         tabIndex={0}
@@ -6538,7 +6769,9 @@ export function CasApp() {
           pointerFocus.current = true;
           root.current?.focus({ preventScroll: true });
         }}
-        onFocus={() => setKeyboardFocus(!pointerFocus.current)}
+        // The layouts keep buttons inside the device (the strip under the screen): focus landing on one of them
+        // after a click isn't the keyboard arriving, so only the device itself taking focus rings it.
+        onFocus={(e) => setKeyboardFocus(!pointerFocus.current && e.target === e.currentTarget)}
         onBlur={() => {
           pointerFocus.current = false;
           setKeyboardFocus(false);
@@ -6549,6 +6782,7 @@ export function CasApp() {
           // keypad beside a large screen, both sized to fit the window's height.
           "rounded-[28px] border border-white/[0.07] bg-casBody p-[10px] shadow-[0_4px_24px_-4px_rgba(0,0,0,0.5),0_40px_80px_-32px_rgba(0,0,0,0.8),inset_0_1px_0_0_rgba(255,255,255,0.06)] outline-hidden lg:flex lg:flex-row-reverse lg:items-center lg:gap-5 lg:p-5 sideways:flex sideways:flex-row-reverse sideways:items-start sideways:gap-3",
           look.body,
+          layout === "deck" && "lg:flex-col lg:items-stretch lg:gap-3",
           keyboardFocus && "ring-2 ring-focus ring-offset-4 ring-offset-bg",
         )}
         style={{ ["--axiom-text" as string]: TEXT_SCALE[setup.text] }}
@@ -6566,13 +6800,15 @@ export function CasApp() {
           {/* The screen fills the width, but no taller than the window leaves room for.
               Over the keypad (phones), it stays pinned under the nav while the keys
               scroll beneath it, except on a phone on its side, where it would fill the window. */}
+          {/* The screen and its strip as one column (on a phone, just one after the other, so the screen still pins). */}
+          <div className={cn("max-lg:contents lg:flex lg:min-w-0 lg:flex-col lg:gap-2 sideways:flex sideways:shrink-0 sideways:flex-col", layout === "deck" ? "lg:w-full" : "lg:max-w-[calc(var(--cas-h)*4/3)] lg:flex-1")}>
           <div
             ref={screenBox}
             data-cas-screen
             className={cn(
               "sticky top-2 z-10 overflow-hidden rounded-[4px] ring-1 ring-black lg:static lg:min-w-0 lg:max-w-[calc(var(--cas-h)*4/3)] lg:flex-1 [@media(max-height:499px)]:static sideways:w-[calc(var(--cas-h)*4/3)] sideways:shrink-0",
               look.screen,
-              look.screenBox,
+              "lg:w-full lg:max-w-none lg:flex-none",
             )}
           >
             {createPortal(
@@ -6946,18 +7182,43 @@ export function CasApp() {
             screenHost,
             )}
           </div>
+            <div ref={strip} className="max-lg:mt-2">
+              <ScreenStrip
+                label={pageLabel(doc, doc.active)}
+                share={
+                  // Share sits under the screen where the layout has no other place for it.
+                  (layout === "studio" || layout === "split" || layout === "deck" || (narrow && (layout === "graphite" || layout === "dock"))) && (
+                    <>
+                      {share({ side: narrow ? "bottom" : "top", iconOnly: narrow && (layout === "graphite" || layout === "dock") })}
+                      {narrow && (layout === "graphite" || layout === "dock") && more({ side: "bottom" })}
+                    </>
+                  )
+                }
+              >
+                {(layout === "deck" || (narrow && (layout === "graphite" || layout === "dock"))) && icons({ size: narrow ? 24 : 22 })}
+                {layout === "deck" && !narrow && slotShown && <KeysButton onClick={() => surfaceFor(slotShown)("min")} />}
+              </ScreenStrip>
+            </div>
+          </div>
           {/* Show Keypad off hides it on large screens only: a phone has no other way to type. */}
-          {/* A phone on its side: the keypad takes the width the screen leaves, and scrolls within the screen's height. */}
+          {/* A phone on its side: the keypad takes the width the screen leaves, and scrolls within the height of the screen and its strip. */}
           <div
             className={cn(
-              "@container lg:w-[min(24rem,calc(var(--cas-h)/2.1))] lg:shrink-0 sideways:max-h-[var(--cas-h)] sideways:min-w-0 sideways:flex-1 sideways:overflow-y-auto sideways:[&>[role=group]]:mt-0",
+              "@container lg:w-[min(24rem,calc(var(--cas-h)/2.1))] lg:shrink-0 sideways:max-h-[calc(var(--cas-h)+2.75rem)] sideways:min-w-0 sideways:flex-1 sideways:overflow-y-auto sideways:[&>[role=group]]:mt-0",
               !setup.showKeypad && "lg:hidden",
-              look.keys,
+              layout === "deck" && "relative lg:w-full lg:shrink",
             )}
           >
+            {/* Deck: an add-on opens in the keypad's place, the keys dropping away as it rises (addons/kit/panel.tsx). */}
+            <motion.div
+              animate={layout === "deck" && !narrow && slotShown ? { y: 40, opacity: 0 } : { y: 0, opacity: 1 }}
+              transition={{ y: LAYOUT_SPRING, opacity: { duration: 0.2 } }}
+              inert={layout === "deck" && !narrow && Boolean(slotShown)}
+              className={cn(layout === "deck" && "lg:mx-auto lg:max-w-[30rem]")}
+            >
             <Keypad
               {...keypadProps}
-              compact={narrow && setup.keypadStyle === "Compact"}
+              compact={layout === "deck" ? !narrow || setup.keypadStyle === "Compact" : narrow && setup.keypadStyle === "Compact"}
               {...(touch
                 ? {
                     deviceKeyboard: deviceKbUp,
@@ -6969,6 +7230,8 @@ export function CasApp() {
                   }
                 : {})}
             />
+            </motion.div>
+            {layout === "deck" && !narrow && <div ref={setSlotEl} className="pointer-events-none absolute inset-0 z-10" />}
           </div>
           {/* The device keyboard's text box: its keys reach onKeyDown like a real keyboard's; what arrives only as text
               (Android's keyboards) is replayed as keys. 16px so iOS doesn't zoom in on it. */}
@@ -7006,27 +7269,92 @@ export function CasApp() {
           )}
         </DefinedNames.Provider>
       </div>
-      </motion.div>
-      <div className={cn("mt-4 flex flex-col gap-3 px-1", look.bar)}>
-        <ScreenBar
-          screen={() => screenHost.firstElementChild as HTMLElement | null}
-          label={pageLabel(doc, doc.active)}
-          onClear={clearAll}
-          haptics={setup.haptics}
-        >
-          {/* Press-to-Test: nothing goes in or out, as on the handheld. */}
+      {/* Paper: the add-ons' index tabs on the device's right edge, and the page an add-on pulls out from behind it. */}
+      {layout === "paper" && !narrow && (
+        <>
+          <div ref={setSlotEl} className="pointer-events-none absolute top-5 bottom-5 left-full -z-10 -ml-4 w-[340px]" />
           {!PTT && (
-            <ShareMenu
-              snapshot={snapshot}
-              onDownloadTns={() => runAction({ kind: "app", id: "fileDownload" })}
-              say={say}
-              haptics={setup.haptics}
-              className={BAR_BUTTON}
-            />
+            <motion.div animate={{ x: slotShown ? 324 : 0 }} transition={LAYOUT_SPRING} className="absolute top-12 left-full -z-20">
+              <PaperTabs addons={addons} isOpen={addonOpen} onToggle={toggleAddon} onBrowse={() => setAddonsOpen(true)} />
+            </motion.div>
           )}
-        </ScreenBar>
-      </div>
-      <Footer app={pageApp} />
+        </>
+      )}
+      </motion.div>
+      {/* The links sit to the left, so a docked panel never covers them. */}
+      <Footer app={pageApp} className="[&>div]:justify-start" />
+      {layout === "split" && !narrow && (
+        <SplitPane
+          className="fixed top-14 right-0 bottom-0 z-20 w-[26rem]"
+          addons={addons}
+          open={openPanels}
+          shown={slotShown}
+          onPick={(id) => {
+            if (surfaces[id] !== "panel") surfaceFor(id)("panel");
+            setFront(id);
+          }}
+          onOpen={toggleAddon}
+          onBrowse={() => setAddonsOpen(true)}
+          slotRef={setSlotEl}
+        />
+      )}
+      {/* Graphite: an activity bar down the window's left edge, the add-ons at its top and the machine at its foot. */}
+      {layout === "graphite" && !narrow && (
+        <nav aria-label="Activity" className="dark fixed inset-y-0 left-0 z-30 flex w-14 flex-col items-center gap-1 border-r border-white/[0.07] bg-[#0f1011] py-3 font-sans text-foreground">
+          <img src="/icon.svg" alt="" className="mb-3 size-7 rounded-[8px]" />
+          {icons({ column: true, size: 28, side: "right" })}
+          <div className="mt-auto flex flex-col items-center gap-1">
+            {handheldEl(false, "right")}
+            {profilesEl({ label: "icon", side: "top", align: "start", className: "border-transparent" })}
+            <SettingsButton side="right" onClick={() => setSettingsOpen(true)} />
+            {more({ side: "top", align: "start", handheld: false })}
+          </div>
+        </nav>
+      )}
+      {/* Rail: the labelled sidebar, folded to its icons below 1280px. */}
+      {layout === "rail" && !narrow && (
+        <motion.aside
+          animate={{ width: railWidth }}
+          transition={LAYOUT_SPRING}
+          className="fixed inset-y-0 left-0 z-30 overflow-hidden border-r border-white/[0.07] bg-[#14110f]"
+        >
+          {railNav(railWide, false)}
+        </motion.aside>
+      )}
+      {/* Graphite's and Rail's column: an add-on opens between the bar and the calculator, pushing it right. */}
+      {(layout === "graphite" || layout === "rail") && !narrow && (
+        <div ref={setSlotEl} className="pointer-events-none fixed top-2 bottom-2 z-20 w-[352px]" style={{ left: (layout === "graphite" ? 56 : railWidth) + 8 }} />
+      )}
+      {/* Dock: every control in one dock at the foot of the window; an add-on rises out of its icon into a window over it. */}
+      {layout === "dock" && !narrow && (
+        <>
+          <div ref={setSlotEl} className="pointer-events-none fixed top-6 right-6 bottom-28 z-30 w-[380px]" />
+          <div className="pointer-events-none fixed inset-x-0 bottom-5 z-40 flex justify-center">
+            <div className="dark pointer-events-auto flex items-center gap-1 rounded-2xl border border-white/[0.1] bg-[#161719] px-2 py-1.5 font-sans text-foreground shadow-[0_0_0_1px_rgba(255,255,255,0.04),0_16px_48px_rgba(0,0,0,0.5)]">
+              {PTT && <PttPill test={PTT} />}
+              {icons({ size: 40, side: "top", tile: "size-12 hover:-translate-y-0.5" })}
+              <span aria-hidden className="mx-1 h-8 w-px bg-white/[0.1]" />
+              {share({ side: "top", iconOnly: true })}
+              {profilesEl({ label: "icon", side: "top", className: "border-transparent" })}
+              <SettingsButton side="top" onClick={() => setSettingsOpen(true)} />
+              {more({ side: "top" })}
+            </div>
+          </div>
+        </>
+      )}
+      {/* Rail on a phone: the sidebar as a drawer from the left, over the page. */}
+      <AnimatePresence>
+        {layout === "rail" && narrow && drawer && (
+          <>
+            <motion.div key="scrim" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={{ duration: 0.2 }} className="fixed inset-0 z-40 bg-black/50" onClick={() => setDrawer(false)} />
+            <motion.aside key="drawer" initial={{ x: "-100%" }} animate={{ x: 0 }} exit={{ x: "-100%" }} transition={LAYOUT_SPRING} className="fixed inset-y-0 left-0 z-50 w-[82%] max-w-80 border-r border-white/[0.07] bg-[#14110f]">
+              {railNav(true, true)}
+            </motion.aside>
+          </>
+        )}
+      </AnimatePresence>
+      {/* A phone's add-ons: a sheet over the keypad (Studio, Deck), or Split's page under its tabs. */}
+      {narrow && <div ref={setSlotEl} className={cn("pointer-events-none fixed inset-x-0 bottom-0", layout === "split" ? "z-30" : "z-40")} style={{ top: slotTop }} />}
       <input
         ref={imageInput}
         type="file"
@@ -7156,7 +7484,11 @@ export function CasApp() {
           <PanelWindow.Provider key={a.id} value={{
               minimized: surfaces[a.id] === "min",
               minimize: () => surfaceFor(a.id)("min"),
-              dock: (px: number) => setDocked((d) => (d[a.id] === px ? d : { ...d, [a.id]: px })),
+              dock: (px: number, side: "left" | "right" = "right") =>
+                setDocked((d) => (d[a.id]?.px === px && d[a.id]?.side === side ? d : { ...d, [a.id]: { px, side } })),
+              slot: slot && slotEl
+                ? { el: slotEl, kind: slot, shown: slotShown === a.id, enter: slotEnter(layout), anchor: `[data-addon-icon="${a.id}"]`, tone: layout === "paper" ? "light" : "dark" }
+                : null,
             }}>
             <Addon {...propsFor(a)} />
           </PanelWindow.Provider>
@@ -7374,3 +7706,25 @@ const PYTHON_MENU: Menu = [
   menuSub("TI Draw", [py("from ti_draw import *", "from ti_draw import *\n"), menuRule(menuOff("Shape")), menuOff("Control")]),
 ];
 const SHELL_MENU: Menu = [menuApp("Clear History", "pyClear")];
+
+/**
+ * A layout's sizes (screen/layouts.tsx): the screen as tall as the window allows, and no wider than the
+ * room the layout leaves (`room`, the window less a docked panel or Split's pane), with the keypad beside it
+ * shrinking with it, so a narrower room shrinks the whole calculator and never leaves a gap under the screen.
+ * Beside: the keypad is min(24rem, h/2.1) wide, so the device is that + 4h/3 + its padding and gap; solved for h.
+ */
+function layoutSizes(layout: Layout, dock: number, narrow: boolean): Record<string, string> {
+  if (narrow) return {};
+  const room = `(100vw - ${dock}px - 3rem)`;
+  if (layout === "deck")
+    // Under: the compact keypad fits its keys to the window's foot but never below 30px a row, which makes it
+    // about 26.5rem tall; with the header, the strip and the device's padding (12rem) the screen gets the rest.
+    return { "--cas-h": `max(16rem, min(calc(100dvh - 39rem), calc((${room} - 2.5rem) * 0.75), 30rem))` };
+  const w = `(${room} - 3.75rem)`;
+  // The height the page's chrome takes: the header, the strip and the footer; Desk's toolbar and Dock's dock more.
+  const chrome = layout === "dock" ? "20rem" : layout === "desk" ? "18rem" : "15rem";
+  return {
+    "--cas-h": `min(calc(100dvh - ${chrome}), max(calc(${w} * 0.5526), calc((${w} - 24rem) * 0.75)))`,
+    "--cas-kp": "calc(min(24rem, var(--cas-h) / 2.1) + 1.25rem)",
+  };
+}

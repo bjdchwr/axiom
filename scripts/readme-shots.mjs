@@ -144,7 +144,7 @@ for (const theme of ["studio", "paper", "graphite", "dock", "split"]) {
 // The add-on store, over the Studio page.
 await page.evaluate(() => localStorage.setItem("axiom.theme", JSON.stringify("studio")));
 await boot();
-await page.locator('button[aria-label="Add-ons"]').first().click();
+await page.locator('button[aria-label="Browse add-ons"]').first().click();
 const store = page.getByRole("dialog").first();
 await store.waitFor();
 await page.waitForTimeout(1500);

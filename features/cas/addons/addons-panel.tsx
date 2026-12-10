@@ -40,7 +40,6 @@ import { Button } from "@/components/motion/button/base";
 import { CARD_TARGET_CLASS, Card } from "@/components/motion/card";
 import { CenterMorphModal, CenterMorphModalContent } from "@/components/motion/center-morph-modal";
 import { Checkbox } from "@/components/motion/checkbox";
-import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/motion/dropdown-menu";
 import { DeleteButton } from "@/components/motion/delete-button";
 import { DownloadButton } from "@/components/motion/download-button";
 import { ImageViewer, ImageViewerContent, ImageViewerGallery, ImageViewerThumbnail } from "@/components/motion/morphing-lightbox";
@@ -924,52 +923,3 @@ export function AddonsPanel({ open, onOpenChange, at, wanted, installed, onChang
   );
 }
 
-/**
- * The header's Add-ons button: with nothing installed it opens the store;
- * otherwise a menu of the installed add-ons to open, then Browse add-ons.
- */
-export function AddonsLauncher({ addons, open, onBrowse, onOpen, className }: { addons: AddonEntry[]; open: Record<string, unknown>; onBrowse: () => void; onOpen: (id: string) => void; className?: string }) {
-  const openable = addons.filter((a) => opensAs(a));
-  const face = (
-    <>
-      <Puzzle size={14} aria-hidden />
-      <span aria-hidden className="max-lg:hidden">Add-ons</span>
-    </>
-  );
-  if (!openable.length)
-    return (
-      <Button variant="outline" size="sm" onClick={onBrowse} data-cuelume-open aria-haspopup="dialog" aria-label="Add-ons" className={className}>
-        {face}
-      </Button>
-    );
-  return (
-    <DropdownMenu>
-      <DropdownMenuTrigger>
-        <Button variant="outline" size="sm" data-cuelume-open aria-label="Add-ons" className={className}>
-          {face}
-        </Button>
-      </DropdownMenuTrigger>
-      <DropdownMenuContent align="end" sideOffset={8} className="dark w-60 font-sans">
-        <DropdownMenuLabel>Your add-ons</DropdownMenuLabel>
-        {openable.map((a) => (
-          <DropdownMenuItem key={a.id} textValue={a.name} onSelect={() => (cue("open"), onOpen(a.id))}>
-            <span aria-hidden className={cn("grid size-6 shrink-0 place-items-center rounded-md bg-linear-to-br text-white", a.tint)}>
-              <a.icon size={13} strokeWidth={2} />
-            </span>
-            <span className="truncate">{a.name}</span>
-            {a.id in open && (
-              <span className="ml-auto size-1.5 shrink-0 rounded-full bg-emerald-400">
-                <span className="sr-only">(open)</span>
-              </span>
-            )}
-          </DropdownMenuItem>
-        ))}
-        <DropdownMenuSeparator />
-        <DropdownMenuItem textValue="Browse add-ons" onSelect={() => (cue("open"), onBrowse())}>
-          <Compass size={15} aria-hidden className="ml-1" />
-          Browse add-ons
-        </DropdownMenuItem>
-      </DropdownMenuContent>
-    </DropdownMenu>
-  );
-}
