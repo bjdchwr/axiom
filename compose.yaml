@@ -1,0 +1,8 @@
+services:
+  axiom:
+    build: .
+    image: axiom:latest
+    container_name: axiom
+    ports:
+      - "8080:80"
+    restart: unless-stopped
