@@ -830,6 +830,7 @@ function errorMessage(text: string): string {
   if (/Domain error/i.test(text)) return "Error: Domain error";
   if (/Wrong kind of input|Invalid data type/i.test(text)) return "Error: Wrong kind of input";
   if (/Needs vectors of 2 or 3/i.test(text)) return "Error: Needs vectors of 2 or 3 entries";
+  if (/Argument must be true, false or a whole number/.test(text)) return "Error: Argument must be true, false or a whole number";
   if (/argument|Bad Argument/i.test(text)) return "Error: Argument error";
   return "Error: Invalid input";
 }

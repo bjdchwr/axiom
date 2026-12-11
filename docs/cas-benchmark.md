@@ -41,7 +41,7 @@ Each command is typed as a student would and run through the same `evaluate()` t
 | nSolve (tie) | `nSolve(x^2=4,x)` | `2.` | ✓ |
 | nSolve (tie, irrational) | `nSolve(x^4=8.2,x)` | `1.69221` | ✓ |
 | polyRoots | `polyRoots(x^3-6x^2+11x-6,x)` | `{1,2,3}` | ✓ |
-| cPolyRoots | `cPolyRoots(x^2+1,x)` | `{i,-i}` | ✓ |
+| cPolyRoots | `cPolyRoots(x^2+1,x)` | `{-i,i}` | ✓ |
 | polyRemainder | `polyRemainder(x^3+1,x+2,x)` | `-7` | ✓ |
 | polyQuotient | `polyQuotient(x^3+1,x+2,x)` | `x^2-2*x+4` | ✓ |
 | polyGcd | `polyGcd(x^2-1,x^2+2x+1)` | `x+1` | ✓ |

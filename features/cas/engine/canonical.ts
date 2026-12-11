@@ -567,6 +567,10 @@ function tidy(a: Ast): Ast {
     }
     // 1/ln(2)·ln(x) → ln(x)/ln(2)
     if (l.k === "bin" && l.op === "/" && isNum(l.a, "1") && !isNum(l.b)) return { k: "bin", op: "/", a: r, b: l.b };
+    // √3/6·(x−2) → √3·(x−2)/6, sin(1)/cos(1)³·y → sin(1)·y/cos(1)³: the handheld writes a
+    // product over one bar (a series' terms too: cos(2)·(x−2)²/2), checked on a real CX II CAS.
+    if (l.k === "bin" && l.op === "/" && l.a.k !== "neg" && !(isNum(l.a) && l.a.v.startsWith("-")) && r.k !== "list" && r.k !== "mat")
+      return { k: "bin", op: "/", a: { k: "bin", op: "*", a: l.a, b: r }, b: l.b };
     // (−a)·b → −(a·b), so the sign leads the term; also (−2)·π² and a·(−b).
     if (l.k === "neg") return { k: "neg", a: tidy({ k: "bin", op: "*", a: l.a, b: r }) };
     // (isNum(l,"1") above narrows l's type; the literal is read back plainly.)

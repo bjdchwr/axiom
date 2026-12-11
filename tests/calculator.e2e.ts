@@ -130,6 +130,35 @@ describe("calculator", () => {
     await expect(screen.getByRole("status")).toHaveText("solve(x/m+n=x/n+m,x). Result: x=-m*n");
   });
 
+  test("writes (1+3i)^0.5 as an exact root, its radicands factored", async ({ app, screen }) => {
+    await openCalculator(app, screen);
+    const calculator = screen.getByRole("application", "CAS calculator");
+
+    for (const k of ["(", "1", "+", "3", "*", "i", ")", "^", "0", ".", "5", "ArrowRight", "Enter"]) await calculator.press(k);
+
+    await expect(screen.getByRole("status")).toHaveText("(1+3*i)^(0.5). Result: √(2*(√(10)+1))/2+√(2*(√(10)-1))/2*i");
+  });
+
+  test("works 3 and 5 out bit by bit as 1", async ({ app, screen }) => {
+    await openCalculator(app, screen);
+    const calculator = screen.getByRole("application", "CAS calculator");
+
+    for (const k of "3 and 5") await calculator.press(k);
+    await calculator.press("Enter");
+
+    await expect(screen.getByRole("status")).toHaveText("3 and 5. Result: 1");
+  });
+
+  test("rounds intDiv(-7,2) toward zero to -3", async ({ app, screen }) => {
+    await openCalculator(app, screen);
+    const calculator = screen.getByRole("application", "CAS calculator");
+
+    for (const k of "intDiv(-7,2)") await calculator.press(k);
+    await calculator.press("Enter");
+
+    await expect(screen.getByRole("status")).toHaveText("intDiv(-7,2). Result: -3");
+  });
+
   test("lists domain( in the Catalog", async ({ app, screen }) => {
     await openCalculator(app, screen);
 

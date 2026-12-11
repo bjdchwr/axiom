@@ -113,6 +113,27 @@ export function decimalText(d: Dec, digits: number): string {
   return point > 0 ? `${sign}${s.slice(0, point)}.${s.slice(point)}` : `${sign}0.${"0".repeat(-point)}${s}`;
 }
 
+/**
+ * Decimal degrees split into degrees, minutes and seconds (▶DMS), each step
+ * held to 14 digits as the handheld works: the whole degrees, the whole
+ * minutes of what's left, and the seconds in Float n. A part that comes to 0
+ * at the end is left off (−0.25 is −0°15'), the degrees never are (0°0'20.6265").
+ */
+export function dmsDecimal(text: string, digits: number): { sign: string; d: string; m?: string; s?: string } | null {
+  const x = parseDecimal(text);
+  if (!x) return null;
+  const sign = x.c < 0n ? "-" : "";
+  const abs = rounded({ c: x.c < 0n ? -x.c : x.c, e: x.e });
+  const whole = (v: Dec): bigint => (v.e >= 0 ? v.c * pow10(v.e) : v.c / pow10(-v.e));
+  const less = (v: Dec, n: bigint): Dec => add(v, { c: -n, e: 0 });
+  const d = whole(abs);
+  const minutes = times(less(abs, d), { c: 60n, e: 0 });
+  const m = whole(minutes);
+  const s = times(less(minutes, m), { c: 60n, e: 0 });
+  if (s.c !== 0n) return { sign, d: String(d), m: String(m), s: decimalText(s, digits) };
+  return m !== 0n ? { sign, d: String(d), m: String(m) } : { sign, d: String(d) };
+}
+
 /** As Giac reads it at 50 digits: 10000000001e-10. */
 const giacText = (d: Dec): string => (d.c < 0n ? `(${d.c}e${d.e})` : `${d.c}e${d.e}`);
 
