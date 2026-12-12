@@ -35,7 +35,7 @@ import { PTT } from "../state/ptt";
 import { APP_VERSION, CHANGELOG_URL, blocks, bundledDraft, bundledReleases, cardsOf, changesIn, dateOf, parseChangelog, releaseOf, type Block, type Card, type Release } from "./changelog";
 import { AddonLink, Embed, Pictures } from "./changelog-embeds";
 import { ADDONS } from "../addons/registry";
-import { Tile } from "../addons/addons-panel";
+import { AddonIcon } from "../addons/addon-icon";
 
 // The reply renderer (Streamdown, KaTeX, shiki) is heavy: it arrives when the
 // modal first opens, and until then a release shows as plain text.
@@ -666,7 +666,7 @@ function FeatureCard({ id, card, order, beat, reduce, wide, ...rest }: { id: str
     >
       {card.pictures.length > 0 && <Pictures id={`${id}-pic`} items={card.pictures} variant="media" label={card.title?.replace(/[*[\]]|\(#addon:[^)]+\)/g, "") || "Picture"} />}
       <div className="flex gap-3 p-4">
-        {addon && <Tile a={addon} className="size-9 shrink-0 rounded-[0.65rem]" iconSize={18} />}
+        {addon && <AddonIcon id={addon.id} size={36} />}
         <div className="flex min-w-0 flex-1 flex-col gap-1.5">
           {card.title && <Body id={`${id}-t`} md={card.title} className={cn(NOTES, "text-[14px] font-semibold leading-snug text-neutral-100", wide && "text-[15px]")} {...links} />}
           <Body id={`${id}-b`} md={card.body} className={cn(NOTES, "text-neutral-400", wide && "max-w-[70ch]")} {...links} />

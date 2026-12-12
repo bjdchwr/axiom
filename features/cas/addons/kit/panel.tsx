@@ -17,6 +17,7 @@ import { Button } from "@/components/motion/button/base";
 import { Tooltip } from "@/components/motion/tooltip";
 import { cn } from "@/lib/utils";
 import { cue } from "../../sound";
+import { AddonIcon } from "../addon-icon";
 import { pref, setPref } from "../../state/persist";
 
 /**
@@ -397,8 +398,7 @@ export function AddonPanel({
   open,
   title,
   subtitle,
-  icon: Icon,
-  tint,
+  addon,
   onClose,
   actions,
   maxWidth,
@@ -407,9 +407,8 @@ export function AddonPanel({
   open: boolean;
   title: string;
   subtitle?: ReactNode;
-  icon: LucideIcon;
-  /** The add-on's tile colours (registry.ts). */
-  tint: string;
+  /** The add-on's id, for its icon (marks.ts). */
+  addon: string;
   onClose: () => void;
   actions?: ReactNode;
   /** How wide the panel may be resized, when wider is no use to what's in it. */
@@ -424,9 +423,7 @@ export function AddonPanel({
   return (
     <FloatingPanel open={open} label={title} onEscape={close} {...(maxWidth ? { maxWidth } : {})}>
       <header className="flex items-center gap-2.5 border-b border-white/[0.06] py-2.5 pr-2 pl-3">
-        <span aria-hidden className={cn("grid size-8 shrink-0 place-items-center rounded-[0.6rem] bg-linear-to-br text-white", tint)}>
-          <Icon size={16} strokeWidth={1.9} />
-        </span>
+        <AddonIcon id={addon} size={32} />
         <div className="mr-auto min-w-0">
           <h2 className="text-sm font-semibold tracking-[-0.01em]">{title}</h2>
           {subtitle && <div className="truncate text-xs text-muted-foreground">{subtitle}</div>}

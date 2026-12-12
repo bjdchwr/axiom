@@ -142,6 +142,7 @@ import type { AgentDialog } from "./addons/ai/tools";
 import type { AddonCommand, AddonModule, AddonProps, AgentHost, DocActions, DocBinding, DocInfo, ExtendApi, KeypadProps, MenuWatcher, Surface } from "./addons/api";
 import { activeAddons, ADDONS, installed, opensAs, type AddonEntry } from "./addons/registry";
 import { AddonsPanel } from "./addons/addons-panel";
+import { AddonIcon } from "./addons/addon-icon";
 import { AddonLinkBanner } from "./addons/link-banner";
 import { LIGHT, PanelWindow } from "./addons/kit/panel";
 import { clearPrefs, clearTestPrefs, load, pref, restoreOf, save, setPref, type Saved } from "./state/persist";
@@ -7513,9 +7514,7 @@ export function CasApp() {
                 aria-label={`Show ${a.name}`}
                 className="pointer-events-auto flex h-8 max-w-44 items-center gap-2 rounded-t-xl border border-b-0 border-white/[0.08] bg-[#141414]/95 pr-3 pl-1.5 text-xs text-foreground backdrop-blur-xl transition-colors hover:bg-[#1f1f1f]"
               >
-                <span aria-hidden className={cn("grid size-5 shrink-0 place-items-center rounded-md bg-linear-to-br text-white", a.tint)}>
-                  <a.icon size={11} strokeWidth={2} />
-                </span>
+                <AddonIcon id={a.id} size={20} />
                 <span className="truncate">{a.name}</span>
               </motion.button>
             ))}

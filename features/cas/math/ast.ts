@@ -381,8 +381,14 @@ const PREC_NOT = 5;
 const PREC_NEG = 9;
 const PREC_MUL = 8;
 
-export function parse(src: string, { giac = false }: { giac?: boolean } = {}): Ast {
-  const p = new Parser(tokenize(src, giac));
+/**
+ * giac: Giac's own answer, whose names keep their case (Gamma). asTyped: names
+ * keep the case they're written in, for maths shown as written rather than
+ * typed (a formula sheet's A = πr² beside its a and b); the handheld folds a
+ * name typed into the entry line to lower case, so typing never uses it.
+ */
+export function parse(src: string, { giac = false, asTyped = giac }: { giac?: boolean; asTyped?: boolean } = {}): Ast {
+  const p = new Parser(tokenize(src, asTyped));
   const ast = p.statement();
   p.expectEnd();
   return ast;

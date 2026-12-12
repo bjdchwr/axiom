@@ -24,7 +24,7 @@ import { Tooltip } from "@/components/motion/tooltip";
 import { cn } from "@/lib/utils";
 import { cue } from "../sound";
 import { ADDONS } from "../addons/registry";
-import { Tile } from "../addons/addons-panel";
+import { AddonIcon } from "../addons/addon-icon";
 import { PTT } from "../state/ptt";
 import { SOURCE_URL, type Picture } from "./changelog";
 import { FEEDBACK_URL } from "./footer";
@@ -55,7 +55,7 @@ export function AddonLink({ href, onOpen, children }: { href: string; onOpen: (i
           className="block w-60 cursor-pointer text-left active:opacity-80 disabled:opacity-50 disabled:pointer-events-none"
         >
           <span className="flex items-center gap-2.5">
-            <Tile a={a} className="size-8 rounded-[0.6rem]" iconSize={17} />
+            <AddonIcon id={a.id} size={32} />
             <span className="min-w-0 flex-1">
               <span className="block truncate text-[13px] font-semibold text-foreground">{a.name}</span>
               <span className="block truncate text-[12px] text-neutral-500">by {a.author}</span>

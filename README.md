@@ -52,7 +52,7 @@ The gear opens Settings, where you can pick one of nine themes (each lays out th
 
 ## Add-ons
 
-<img src="./assets/readme/addons.png" width="100%" alt="The Add-ons store: shelves down the side (Discover, Installed, Liked, Packs, then the categories AI, Study, Teaching, Accessibility, Export & share and Hardware), a search box, a Featured banner for the Assistant, and the AI shelf.">
+<img src="./assets/readme/addons.png" width="100%" alt="The Add-ons store: shelves down the side (Discover, Installed, Liked, Packs, then the categories AI, Study, Teaching, Accessibility, Export & share and Hardware), a search box, the Featured spotlight with the Assistant's banner and a tab for each featured add-on, and the AI shelf.">
 
 Anything the handheld doesn't do is an add-on. **Add-ons** (the puzzle in the header) is a store, and an add-on downloads only when you install it. After that it works offline. Each add-on's page lists what it may do in plain words, and removing one can delete what it kept. Add-ons never change the handheld's menus, keys or answers, and Press-to-Test switches them off.
 
