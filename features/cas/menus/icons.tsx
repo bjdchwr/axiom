@@ -404,11 +404,11 @@ const GLYPHS: Record<string, ReactNode> = {
   layout1: layout(""),
   layout2: layout("M8 2.5v11"),
   layout3: layout("M1.5 8h13"),
-  // As state/layout.ts lays them out.
-  layout4: layout("M8 2.5v11M8 8h6.5"),
-  layout5: layout("M8 2.5v11M1.5 8H8"),
-  layout6: layout("M1.5 8h13M8 8v5.5"),
-  layout7: layout("M1.5 8h13M8 2.5V8"),
+  // As state/layout.ts lays them out (the handheld's numbering).
+  layout4: layout("M1.5 8h13M8 8v5.5"),
+  layout5: layout("M1.5 8h13M8 2.5V8"),
+  layout6: layout("M8 2.5v11M1.5 8H8"),
+  layout7: layout("M8 2.5v11M8 8h6.5"),
   layout8: layout("M8 2.5v11M1.5 8h13"),
   // Graphs and Geometry: Actions.
   pointer: <path d="M4 1.5v11.5l3-2.8 2 4.6 1.8-.8-2-4.5h4.2z" />,

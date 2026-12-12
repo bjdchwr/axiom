@@ -2,8 +2,9 @@
 import { describe, expect, it } from "vitest";
 import { newPage, type ListsPage } from "../state/document";
 import { rowText } from "../math/editor";
+import { rowToLinear } from "../math/tree";
 import { listsContextMenu } from "./lists-menu";
-import { blockCells, cellLine, columnRefs, columnsUsed, deleteCell, setStatColumns, shiftRefs, startFill, startMove, startResize, widthOf, copyCells, pasteCells, displayRow, editingFormula, formulaConflicts, insertCell, listsKey, resolveConflicts, recalc, splitList, withRefs, fillRange, heightOf, startRange, startRowResize, startTableResize, tableResizeKey, maximizeTableColumn, fitTableColumn, type Evaluate } from "./sheet";
+import { blockCells, cellLine, columnRefs, columnsUsed, deleteCell, setStatColumns, shiftRefs, startFill, startMove, startResize, widthOf, copyCells, pasteCells, displayRow, editingFormula, formulaConflicts, insertCell, listsKey, resolveConflicts, recalc, splitList, withRefs, fillRange, heightOf, typedNumberShown, startRange, startRowResize, startTableResize, tableResizeKey, maximizeTableColumn, fitTableColumn, type Evaluate } from "./sheet";
 
 const page = () => newPage("lists") as ListsPage;
 const type = (p: ListsPage, s: string) => [...s].reduce((q, c) => listsKey(q, { k: "char", c }).page, p);
@@ -120,6 +121,19 @@ describe("formulas and the cell line", () => {
     expect(p.cols[0]!.formula).toBe("=log(x)");
     expect(cellLine({ ...p, sel: { row: 1, col: 0 } }).ref).toBe("A");
     expect(cellLine({ ...p, sel: { row: 4, col: 1 } }).ref).toBe("B3");
+  });
+  it("takes an = typed first on the formula row as the one already there, never ==", () => {
+    const typed = type({ ...page(), sel: { row: 1, col: 0 } }, "=xs*2");
+    expect(rowText(typed.edit!)).toBe("=xs*2");
+    expect(listsKey(typed, { k: "enter" }).page.cols[0]!.formula).toBe("=xs*2");
+    // Pasted into a named column's formula row.
+    const pasted = listsKey({ ...page(), cols: [{ name: "ys", cells: [] }], sel: { row: 1, col: 0 } }, { k: "paste", text: "=xs*2" }).page;
+    expect(rowText(pasted.edit!)).toBe("ys:=xs*2");
+    // Typed after the = already in the edit: still one.
+    let p = type({ ...page(), sel: { row: 1, col: 0 } }, "2");
+    p = type(listsKey(p, { k: "left" }).page, "=");
+    expect(rowText(p.edit!)).toBe("==2");
+    expect(listsKey(p, { k: "enter" }).page.cols[0]!.formula).toBe("=2");
   });
   it("shows log typed with one argument as log base 10 once entered", () => {
     const p = { ...page(), cols: [{ name: "b", formula: "=log(x)", cells: [] }] };
@@ -240,6 +254,39 @@ describe("select formula range, row height and column modes", () => {
     const v = (r: number, c: number) => `${c}${r}`;
     expect(withRefs("sum(a1:a3)", v)).toBe("sum({02,03,04})");
     expect(withRefs("b2:a1", v)).toBe("[[02,12],[03,13]]");
+  });
+  it("shows a typed number as the engine gives it in the document's mode, and keeps what was typed", async () => {
+    const seen: string[] = [];
+    // The engine in Approximate mode.
+    const run: Evaluate = async (text) => (seen.push(text), text === "{1,1/2,−3}" ? { ok: true, text: "{1.,0.5,−3.}", definitions: [] } : fake(text));
+    const p: ListsPage = { ...page(), cols: [{ cells: ["1", "1/2", "2+3", "π", "−3"] }] };
+    const r = await recalc(p, run);
+    expect(seen).toContain("{1,1/2,−3}");
+    expect(r.page.cols[0]!.values).toEqual(["1.", "0.5", "2+3", "π", "−3."]);
+    expect(r.page.cols[0]!.cells).toEqual(["1", "1/2", "2+3", "π", "−3"]);
+  });
+  it("works out what a typed number shows in each mode without the engine, as the handheld shows it", () => {
+    const s = { mode: "approx" as const, digits: 6 };
+    expect(["1", "1/2", "2/4", "−3", "1.5", "1/3", "2+3", "π"].map((t) => typedNumberShown(t, s))).toEqual(["1.", "0.5", "0.5", "-3.", "1.5", "0.333333", null, null]);
+    expect(["1", "1/2", "2/4", "−3", "1.5"].map((t) => typedNumberShown(t, { ...s, mode: "exact" }))).toEqual(["1", "1/2", "1/2", "-3", "3/2"]);
+    expect(["1", "1/2", "2/4", "−3", "1.5", "1.50"].map((t) => typedNumberShown(t, { ...s, mode: "auto" }))).toEqual(["1", "1/2", "1/2", "-3", "1.5", "1.5"]);
+    expect(typedNumberShown("1/0", s)).toBeNull();
+  });
+  it("defines a named column's list from what was typed, not what Approximate shows", async () => {
+    const p: ListsPage = { ...page(), cols: [{ name: "aa", cells: ["1", "1/2"] }] };
+    const run: Evaluate = async (text) => (text === "{1,1/2}" ? { ok: true, text: "{1.,0.5}", definitions: [] } : fake(text));
+    const r = await recalc(p, run);
+    expect(r.page.cols[0]!.values).toEqual(["1.", "0.5"]);
+    expect(r.definitions).toContain("aa:={1,1/2}");
+  });
+  it("never works a Data Capture column out again, and shows its formula on the formula row", async () => {
+    const seen: string[] = [];
+    const run: Evaluate = async (text) => (seen.push(text), fake(text));
+    const p: ListsPage = { ...page(), cols: [{ capture: "=capture(w,0)", cells: ["=4"] }] };
+    const r = await recalc(p, run);
+    expect(seen.some((t) => t.includes("capture"))).toBe(false);
+    expect(rowToLinear(displayRow(p, 1, 0))).toBe("=capture(w,0)");
+    expect(r.page.cols[0]!.values).toEqual([""]);
   });
   it("works a column's formulas out exactly or approximately when Data ▸ says so", async () => {
     const seen: string[] = [];

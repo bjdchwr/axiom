@@ -758,7 +758,8 @@ export function GeometryApp({
               <polygon
                 key={id}
                 points={s.pts.map((p) => `${X(p.x)},${Y(p.y)}`).join(" ")}
-                fill={fillOf(id, "rgba(120,150,200,0.12)")}
+                // Unfilled until the student gives it a fill, as on the handheld; transparent, not none, so a click inside still picks it.
+                fill={fillOf(id, "transparent")}
                 fillOpacity={(conds.get(id)?.fill || attrsOf.get(id)?.fill) && !marked.has(id) ? 0.55 : undefined}
                 stroke={ink(id)}
                 strokeWidth={width(id)}
@@ -807,11 +808,15 @@ export function GeometryApp({
             if (s.t !== "pt") return null;
             const free = page.objects.some((o) => o.id === id && o.kind === "point");
             const name = nameSpot(s.p, all);
+            const placed = byId.get(id)?.label !== undefined ? byId.get(id)?.labelAt : undefined;
             return (
               <g key={id}>
                 <circle cx={X(s.p.x)} cy={Y(s.p.y)} r={marked.has(id) ? 5 : 3.5 * weightFactor(attrsOf.get(id)?.weight)} fill={marked.has(id) || free ? ink(id) : "#fff"} stroke={ink(id)} strokeWidth={1.3} />
                 {nameOf(id) !== undefined && !(mode?.kind === "label" && mode.id === id) && (
-                  <text x={X(s.p.x) + name.dx * fs * 0.55} y={Y(s.p.y) - name.dy * fs * 0.55} textAnchor={name.anchor} dominantBaseline={name.baseline} fontSize={fs} fontStyle="italic" fontFamily={mathStack()} fill={palette.casInk} paintOrder="stroke" stroke={palette.casScreen} strokeWidth={3}>
+                  // A label a file placed is drawn about its middle, beside the point as the handheld drew it.
+                  <text
+                    {...(placed ? { x: X(s.p.x + placed.x), y: Y(s.p.y + placed.y), textAnchor: "middle", dominantBaseline: "central" } : { x: X(s.p.x) + name.dx * fs * 0.55, y: Y(s.p.y) - name.dy * fs * 0.55, textAnchor: name.anchor, dominantBaseline: name.baseline })}
+                    fontSize={fs} fontStyle="italic" fontFamily={mathStack()} fill={palette.casInk} paintOrder="stroke" stroke={palette.casScreen} strokeWidth={3}>
                     {nameOf(id)!.replace(/'/g, "′")}
                   </text>
                 )}

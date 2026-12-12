@@ -117,6 +117,25 @@ describe("settings", () => {
     await expect(screen.getByRole("status")).toHaveText("solve(f(50)=0,a). Result: a=-9/1250");
   });
 
+  // A typed number shows in the document's mode, as the handheld shows it; the cell keeps what was typed (checked on a real CX II CAS).
+  test("shows 1/2 typed in a Lists cell as 0.5 after Calculation Mode is Approximate", async ({ app, screen }) => {
+    await app.open("/");
+    await screen.getByRole("button", "New Lists & Spreadsheet document").tap();
+    await screen.getByRole("status").filter({ hasText: "Lists & Spreadsheet" }).waitFor();
+    const calculator = screen.getByRole("application", "CAS calculator");
+    await calculator.press("Control+k");
+    await screen.getByRole("menuitem", /^7 Settings & Status/).tap();
+    await screen.getByRole("menuitem", /^2 Document Settings/).tap();
+    const settings = screen.getByRole("dialog", "Document Settings");
+    await settings.getByRole("button", "Auto").tap();
+    await screen.getByRole("listbox", "Calculation Mode").getByRole("option", "Approximate").tap();
+    await settings.getByRole("button", "OK").tap();
+
+    for (const k of ["1", "/", "2", "Enter"]) await calculator.press(k);
+
+    await expect(calculator).toContainText(/0\s*\.\s*5/);
+  });
+
   // The first visit on a phone asks which keypad (screen/keypad-choice.tsx); ?welcome asks on any device.
   test("keeps Classic and QWERTY after they're picked in the keypad chooser", async ({ app, screen }) => {
     await app.open("/?welcome");

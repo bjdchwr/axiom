@@ -32,7 +32,7 @@ import { formatFloat } from "../engine/format";
 import { SliderView } from "./sliders";
 import { decimalsFor, dragShape, grab, shapeAt, shapeOf, shapeText, type Grab, type Shape } from "./manipulate";
 import { dashPattern, NAMED_COLOURS, weightFactor } from "./colours";
-import { autoScale, deName, endNumber, fmt3, fnName, pageDigits, parNames, placePointLabels, relName, stopAt, type GraphWindow, type Samples, type TraceStop } from "./model";
+import { autoScale, deName, endNumber, fmt3, fnName, isPar, isStandardWindow, pageDigits, parNames, placePointLabels, relName, stopAt, type GraphWindow, type Samples, type TraceStop } from "./model";
 import { graphSaid } from "../a11y";
 import { parseTerms, SEQ_TERMS, seqName, seqTermsCommand } from "./sequence";
 import type { Highlight } from "../screen/highlights";
@@ -47,11 +47,14 @@ const fnColour = (page: GraphsPage, n: number) => {
   // A name from Attributes, or a hex value from the context menu's Color ▸.
   return NAMED_COLOURS[c] ?? (c.startsWith("#") ? c : curveColour(n));
 };
-/** Relations take the next colours after the functions'. */
-const relColour = (page: GraphsPage, n: number) => curveColour(page.functions.length + n);
-/** Parametric curves take the colours after the relations'. */
-const parColour = (page: GraphsPage, n: number) =>
-  curveColour(page.functions.length + (page.relations?.length ?? 0) + n);
+/** A colour of its own (a palette name or hex), as a curve from a handheld file keeps it. */
+const ownColour = (c: string | undefined) => (c ? (NAMED_COLOURS[c] ?? (c.startsWith("#") ? c : undefined)) : undefined);
+/** Relations take the next colours after the functions', unless one has its own. */
+const relColour = (page: GraphsPage, n: number) => ownColour(page.relations?.find((r) => r.n === n)?.colour) ?? curveColour(page.functions.length + n);
+/** Parametric curves take the colours after the relations', and polar curves (numbered apart) after those, unless one has its own. */
+const parColour = (page: GraphsPage, c: { n: number; polar?: boolean; colour?: string }) =>
+  ownColour(c.colour ?? page.parametrics?.find((q) => q.n === c.n && !q.polar === !c.polar)?.colour) ??
+  curveColour(page.functions.length + (page.relations?.length ?? 0) + (c.polar ? (page.parametrics ?? []).filter((q) => !q.polar).length : 0) + c.n);
 /** Diff Eq solution curves, after the parametric curves'. */
 /** Sequences, after the Diff Eqs'. */
 const seqColour = (page: GraphsPage, n: number) =>
@@ -128,7 +131,7 @@ export function GraphsApp({
   /** Double-clicking a curve's label edits that function (or relation). */
   onEditFn: (n: number) => void;
   onEditRel: (n: number) => void;
-  onEditPar: (n: number) => void;
+  onEditPar: (n: number, polar?: boolean) => void;
   /** A double-click on a sequence's label opens it in the entry line. */
   onEditSeq?: (n: number) => void;
   /** The Diff Eq entry line's … button: the Differential Equation settings. */
@@ -179,6 +182,12 @@ export function GraphsApp({
   // Slider values are part of every curve's key: moving one redraws them.
   const sliderKey = (page.sliders ?? []).map((sl) => `${sl.name}=${sl.value}`).join("|");
   const fnKey = page.functions.map((f) => `${f.n}:${f.text}:${f.hidden ? 1 : 0}:${f.condition?.giac ?? ""}`).join("|") + sliderKey;
+  /**
+   * Curves whose sampling stopped the engine (a Giac exception restarts it): skipped until they change.
+   * Without this, the restart made the page ready again, which sampled the same curve again, forever,
+   * and no curve on the page ever drew.
+   */
+  const crashed = useRef(new Set<string>());
   useEffect(() => {
     if (!giac || !ready) return;
     let cancelled = false;
@@ -186,9 +195,15 @@ export function GraphsApp({
       const out: Samples[] = [];
       for (const f of page.functions) {
         if (f.hidden) continue;
+        const key = `${fnName(page.id, f.n)}:${f.text}:${sliderKey}:${w.xmin},${w.xmax}`;
+        if (crashed.current.has(key)) continue;
         // Set Conditions: drawn only while its condition holds.
         if (f.condition && !/^(true|1)$/.test((await giac(`evalb(${f.condition.giac})`)).trim())) continue;
-        out.push(await sample(giac, fnName(page.id, f.n), f.n, w));
+        let raw = "";
+        const s = await sample(async (c) => (raw = await giac(c)), fnName(page.id, f.n), f.n, w);
+        // Interrupted is another command's restart, not this curve's: it's sampled again once the engine is back.
+        if (/^Error:/.test(raw.trim()) && !/Interrupted/.test(raw)) crashed.current.add(key);
+        out.push(s);
       }
       if (!cancelled) {
         setSamples(out);
@@ -226,13 +241,13 @@ export function GraphsApp({
   const parametrics = page.parametrics ?? [];
   const parKey =
     sliderKey +
-    parametrics.map((c) => `${c.n}:${c.x}:${c.y}:${c.tmin}:${c.tmax}:${c.tstep}:${c.hidden ? 1 : 0}`).join("|");
+    parametrics.map((c) => `${c.polar ? "r" : "x"}${c.n}:${c.x}:${c.y}:${c.tmin}:${c.tmax}:${c.tstep}:${c.hidden ? 1 : 0}`).join("|");
   useEffect(() => {
     if (!giac || !ready) return;
     let cancelled = false;
     void (async () => {
       const out: ParSamples[] = [];
-      for (const c of parametrics) if (!c.hidden) out.push(await sampleParametric(giac, parNames(page.id, c.n), c));
+      for (const c of parametrics) if (!c.hidden) out.push(await sampleParametric(giac, parNames(page.id, c.n, c.polar), c));
       if (!cancelled) setPars(out);
     })();
     return () => {
@@ -300,9 +315,10 @@ export function GraphsApp({
       }
       if (cancelled) return;
       setScatterPts(out);
-      // A page that's only a plot (as Data & Statistics makes) fits its window to the data once, as the handheld does.
+      // A page that's only a plot (as Data & Statistics makes) fits its window to the data once, as the handheld does,
+      // unless its window was set: a file's own window is kept (checked on a real CX II CAS).
       const all = out.flatMap((s) => s.pts);
-      if (!fitted.current && all.length && !page.functions.length) {
+      if (!fitted.current && all.length && !page.functions.length && isStandardWindow(page.window)) {
         fitted.current = true;
         const [x0, x1] = [Math.min(...all.map((p) => p[0])), Math.max(...all.map((p) => p[0]))];
         const [y0, y1] = [Math.min(...all.map((p) => p[1])), Math.max(...all.map((p) => p[1]))];
@@ -403,7 +419,7 @@ export function GraphsApp({
     if (!giac || curve?.kind !== "par" || !Number.isFinite(curve.at)) return;
     let cancelled = false;
     void (async () => {
-      const [gx, gy] = parNames(page.id, curve.n);
+      const [gx, gy] = parNames(page.id, curve.n, curve.polar);
       const [x, y] = parseNumbers(await giac(`evalf([${gx}(${curve.at}),${gy}(${curve.at})])`));
       if (!cancelled) setParPt(Number.isFinite(x) && Number.isFinite(y) ? [x!, y!] : null);
     })();
@@ -461,8 +477,8 @@ export function GraphsApp({
     const [x, y] = [xAt(e.clientX), yAt(e.clientY)];
     if (curve?.kind === "rel") return relPath ? nearestAlong(relPath, x, y) : NaN;
     if (curve?.kind === "par") {
-      const c = parametrics.find((q) => q.n === curve.n);
-      const pts = pars.find((q) => q.n === curve.n)?.pts ?? [];
+      const c = parametrics.find((q) => isPar(q, curve.n, curve.polar));
+      const pts = pars.find((q) => isPar(q, curve.n, curve.polar))?.pts ?? [];
       let [best, gap] = [0, Infinity];
       pts.forEach(([px, py], k) => {
         const d = Math.hypot(px - x, py - y);
@@ -710,7 +726,7 @@ export function GraphsApp({
               const s = samples.find((q) => q.n === run.n);
               return s ? s.xs.map((x, i) => [x, s.ys[i]!] as [number, number]) : [];
             })()
-          : (pars.find((q) => q.n === run.n)?.pts ?? []);
+          : (pars.find((q) => isPar(q, run.n, run.polar))?.pts ?? []);
       const upto = Math.max(1, Math.round(pts.length * pathT));
       g.save();
       g.strokeStyle = palette.casInk;
@@ -866,6 +882,7 @@ export function GraphsApp({
         // ✥ over a graph a drag would slide, ⤡ where it would stretch or turn it, as the handheld's pointer shows.
         style={!tool && hoverFn?.mode ? { cursor: hoverFn.mode === "move" ? "move" : "nwse-resize" } : undefined}
       >
+        {page.image && <GraphsPicture image={page.image} />}
         <canvas ref={canvas} role="img" aria-label={graphSaid(page)} className="absolute inset-0 h-full w-full" />
         {hoverFn && tips && !tool && !shaped && (
           <div
@@ -925,7 +942,7 @@ export function GraphsApp({
           .filter((c) => !c.hidden)
           .map((c, k) => {
             const at = parLabelAt(
-              pars.find((p) => p.n === c.n),
+              pars.find((p) => isPar(p, c.n, c.polar)),
               w,
               size.w,
               size.h,
@@ -934,13 +951,13 @@ export function GraphsApp({
             );
             return (
               <div
-                key={`par${c.n}`}
+                key={`${c.polar ? "pol" : "par"}${c.n}`}
                 title={tips ? "Double-click to edit" : undefined}
                 hidden={!showLabels}
                 onPointerDown={(e) => e.stopPropagation()}
-                onDoubleClick={() => onEditPar(c.n)}
+                onDoubleClick={() => onEditPar(c.n, c.polar)}
                 className={cn("absolute flex cursor-pointer flex-col whitespace-nowrap", passThrough)}
-                style={{ left: at.left, top: at.top, color: parColour(page, c.n), fontSize: fs }}
+                style={{ left: at.left, top: at.top, color: parColour(page, c), fontSize: fs }}
               >
                 {c.polar ? (
                   <span className="inline-flex items-center">
@@ -1183,7 +1200,7 @@ function ToolOverlay({
   const tool = page.tool!;
   const curve = tool.kind === "trace" ? tool.curve : undefined;
   if (curve) {
-    const colour = curve.kind === "rel" ? relColour(page, curve.n) : parColour(page, curve.n);
+    const colour = curve.kind === "rel" ? relColour(page, curve.n) : parColour(page, curve);
     return (
       <>
         {curvePt && <TraceMark x={px(curvePt[0])} y={py(curvePt[1])} colour={colour} fs={fs} />}
@@ -1523,6 +1540,21 @@ function rgb(colour: string): [number, number, number] {
 }
 
 /** Zoom – Box: the crosshair, and the box from the first corner to it. */
+/** A picture behind the graph (from a .tns), in its box on the page, with the screen's colour round it. */
+function GraphsPicture({ image }: { image: NonNullable<GraphsPage["image"]> }) {
+  return (
+    <div aria-hidden className="pointer-events-none absolute inset-0 bg-casScreen">
+      <img
+        alt=""
+        src={image.src}
+        draggable={false}
+        className="absolute"
+        style={{ left: `${image.x * 100}%`, top: `${image.y * 100}%`, width: `${image.w * 100}%`, height: `${image.h * 100}%` }}
+      />
+    </div>
+  );
+}
+
 function ZoomBoxOverlay({ box, px, py }: { box: NonNullable<GraphsPage["zoomBox"]>; px: (x: number) => number; py: (y: number) => number }) {
   const [X, Y] = [px(box.x), py(box.y)];
   const f = box.first;
@@ -1770,7 +1802,7 @@ function DEEntry({ page, onCursor, onSelect, onSettings }: { page: GraphsPage; o
 
 /** The y a new Diff Eq takes, for the entry line before it's plotted. */
 function deYFree(p: GraphsPage): number {
-  const used = new Set([...(p.parametrics ?? []).map((c) => c.n), ...(p.des ?? []).map((d) => d.y)]);
+  const used = new Set([...(p.parametrics ?? []).filter((c) => !c.polar).map((c) => c.n), ...(p.des ?? []).map((d) => d.y)]);
   let y = 1;
   while (used.has(y)) y++;
   return y;
@@ -1972,7 +2004,9 @@ function draw(
   const px = (x: number) => ((x - w.xmin) / (w.xmax - w.xmin)) * W;
   const py = (y: number) => ((w.ymax - y) / (w.ymax - w.ymin)) * H;
   g.fillStyle = palette.casScreen;
-  g.fillRect(0, 0, W, H);
+  // A page with a picture behind it leaves the canvas clear: the picture is drawn under it (GraphsPicture).
+  if (page.image) g.clearRect(0, 0, W, H);
+  else g.fillRect(0, 0, W, H);
   // Hide Analytic Window: no axes, grid or graphs; marks and texts stay.
   if (page.hideAnalytic) return;
   const fs = Math.max(8, SW * 0.025);
@@ -2150,7 +2184,7 @@ function draw(
 
   // Parametric curves: the points at each t step, joined.
   for (const p of pars) {
-    g.strokeStyle = parColour(page, p.n);
+    g.strokeStyle = parColour(page, p);
     g.lineWidth = Math.max(1.2, W * 0.004);
     g.beginPath();
     let pen = false;

@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+import { readFileSync } from "node:fs";
 import { test, describe } from "@e2e-dev/web";
 import { expect } from "e2e";
 import { openCalculator, openGraphs } from "./helpers";
@@ -83,6 +84,26 @@ describe("pages", () => {
     await expect(screen.getByRole("img", /^Graph of f1\(x\)=x\^\(2\)/)).toBeVisible();
   });
 
+  test("doc ▸ File ▸ Download .tns writes a Graphs page made here, with its function", async ({ app, screen, browser }) => {
+    await openGraphs(app, screen);
+    const calculator = screen.getByRole("application", "CAS calculator");
+    await calculator.press("x");
+    await calculator.press("^");
+    await calculator.press("2");
+    await calculator.press("Enter");
+    await screen.getByRole("status").waitFor();
+    await screen.getByRole("group", "Keypad").getByRole("button", /^doc/).tap();
+    await screen.getByRole("menuitem", /File$/).tap();
+
+    const file = await browser.waitForDownload(() => screen.getByRole("menuitem", /Download \.tns/).tap());
+
+    const { decodeTns } = await import("../features/cas/tns/decode");
+    const problem = decodeTns(new Uint8Array(readFileSync(file.absolutePath))).xml.get("Problem1.xml") ?? "";
+    expect(problem).toContain('type="TI.GeoGrapher"');
+    expect(problem).toMatch(/<n>f1<\/n><p>x<\/p><v>x\^\(?2\)?<\/v>/);
+    await expect(screen.getByText(/can't be written to \.tns/)).toHaveCount(0);
+  });
+
   test("ctrl menu ▸ Graph Entry/Edit ▸ Parametric in 3D Graphing plots xp1, yp1 and zp1 of (t, u)", async ({ app, screen }) => {
     await openGraphs(app, screen);
     const calculator = screen.getByRole("application", "CAS calculator");
@@ -164,5 +185,55 @@ describe("pages", () => {
     await calculator.press("Enter");
 
     await expect(screen.getByRole("status")).toHaveText("a. Result: a");
+  });
+
+  test("a problem inserted between two takes the next number and the later one moves up with its variables", async ({ app, screen }) => {
+    await openCalculator(app, screen);
+    const calculator = screen.getByRole("application", "CAS calculator");
+    const palette = screen.getByRole("dialog", "Command palette");
+    const insertProblem = async () => {
+      await calculator.press("Control+Shift+K");
+      await palette.getByRole("combobox", "Search commands").fill("Insert Problem");
+      await palette.getByRole("option", /Problem/).first().tap();
+    };
+    await insertProblem();
+    await screen.getByRole("button", "Page 2.1").waitFor();
+    for (const k of "b:=7") await calculator.press(k);
+    await calculator.press("Enter");
+    await calculator.press("Control+ArrowLeft");
+    await insertProblem();
+    await screen.getByRole("button", "Page 3.1").waitFor();
+    await calculator.press("Control+ArrowRight");
+
+    await calculator.press("b");
+    await calculator.press("Enter");
+
+    await expect(screen.getByRole("status")).toHaveText("b. Result: 7");
+    await expect(screen.getByRole("button", /^Page \d\.1$/)).toHaveCount(3);
+  });
+
+  test("a Geometry page's top bar shows its own angle, degrees, in a radian document", async ({ app, screen }) => {
+    await app.open("/");
+
+    await screen.getByRole("button", "New Geometry document").tap();
+
+    await screen.getByRole("status").filter({ hasText: "Geometry" }).waitFor();
+    // Geometry Angle is Degree on a new page, whatever the document's angle (checked on a real CX II CAS).
+    await expect(screen.getByRole("button", "Degrees")).toBeVisible();
+  });
+
+  test("an = typed first in a column's formula row is the one already there", async ({ app, screen }) => {
+    await app.open("/");
+    await screen.getByRole("button", "New Lists & Spreadsheet document").tap();
+    await screen.getByRole("status").filter({ hasText: "Lists & Spreadsheet" }).waitFor();
+    const calculator = screen.getByRole("application", "CAS calculator");
+    await calculator.press("ArrowUp");
+    for (const k of "=5") await calculator.press(k);
+    await calculator.press("Enter");
+
+    await calculator.press("ArrowUp");
+
+    await expect(screen.getByLabel("Cell A")).toContainText(/=\s*5/);
+    await expect(screen.getByLabel("Cell A")).not.toContainText(/=\s*=/);
   });
 });

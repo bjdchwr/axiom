@@ -47,7 +47,7 @@ export function pageDefinitions(page: GraphsPage, settings: Settings): string[] 
   }
   for (const c of page.parametrics ?? []) {
     try {
-      const [xn, yn] = parNames(page.id, c.n);
+      const [xn, yn] = parNames(page.id, c.n, c.polar);
       const [x, y] = c.polar ? polarXY(c.x) : [c.x, c.y];
       out.push(`${xn}(t):=${t(x)}`, `${yn}(t):=${t(y)}`);
     } catch {

@@ -106,6 +106,9 @@ export function windowNumber(v: number): string {
 /** The handheld's standard window (the screen is wider than it is tall). */
 export const STANDARD: GraphWindow = { xmin: -10, xmax: 10, ymin: -20 / 3, ymax: 20 / 3, xscl: 1, yscl: 1 };
 
+/** Whether a window is still the standard one: nobody (the student, a zoom, or the file it came in) has set it. */
+export const isStandardWindow = (w: GraphWindow) => (["xmin", "xmax", "ymin", "ymax"] as const).every((k) => Math.abs(w[k] - STANDARD[k]) < 1e-9);
+
 /** A place Graph Trace stops at, with the name the handheld gives it. */
 export type TraceStop = { x: number; label: "zero" | "minimum" | "maximum" | "y-intercept" };
 
@@ -125,7 +128,7 @@ export type Tool =
    * stops: the traced function's zeros, extrema and y-intercept, which an arrow press stops at
    * (analyze.ts traceStops); off: the step the trace was on when it stopped, which it goes back to.
    */
-  | { kind: "trace"; fn: number; x: number; curve?: { kind: "rel" | "par"; n: number; at: number }; all?: boolean; stops?: TraceStop[]; off?: number }
+  | { kind: "trace"; fn: number; x: number; curve?: { kind: "rel" | "par"; n: number; at: number; polar?: boolean }; all?: boolean; stops?: TraceStop[]; off?: number }
   /**
    * An Analyze Graph tool. With two or more graphs it starts at "graph": the
    * student clicks the graph to search (or picks it with ↑/↓ and Enter), then
@@ -402,6 +405,14 @@ export function autoScale(lo: number, hi: number, axis: "x" | "y" = "x"): number
  */
 export const fnName = (page: number, n: number) => `g${page}f${n}_`;
 export const relName = (page: number, n: number) => `g${page}r${n}_`;
-export const parNames = (page: number, n: number): [string, string] => [`g${page}x${n}_`, `g${page}y${n}_`];
+/** A polar curve's pair has names of its own: r1 and x1 are two curves (numbered apart, as on the handheld). */
+export const parNames = (page: number, n: number, polar?: boolean): [string, string] =>
+  polar ? [`g${page}px${n}_`, `g${page}py${n}_`] : [`g${page}x${n}_`, `g${page}y${n}_`];
+/**
+ * Whether a curve is parametric curve n (x n, y n) or, with `polar`, polar
+ * curve n (r n). The handheld numbers the two kinds apart, so a page can hold
+ * x1 and r1 both (checked on a real CX II CAS).
+ */
+export const isPar = (c: { n: number; polar?: boolean }, n: number, polar?: boolean) => c.n === n && !c.polar === !polar;
 /** A Diff Eq's slope, f(x, y). */
 export const deName = (page: number, n: number) => `g${page}d${n}_`;

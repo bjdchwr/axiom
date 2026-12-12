@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Tests for the Graphs model's pure helpers.
 import { describe, expect, it } from "vitest";
-import { autoScale, dataWindow, endNumber, fitWindow, marksAfterEdit, placePointLabels, STANDARD, windowInput, windowNumber, windowText, windowValue, withAutoScales, zoomAbout, zoomed } from "./model";
+import { autoScale, dataWindow, endNumber, fitWindow, isStandardWindow, marksAfterEdit, placePointLabels, STANDARD, windowInput, windowNumber, windowText, windowValue, withAutoScales, zoomAbout, zoomed } from "./model";
 
 describe("placePointLabels", () => {
   type Box = { left: number; top: number; w: number };
@@ -230,5 +230,13 @@ describe("Zoom – Data (checked on a real CX II CAS)", () => {
   it("grows the window by 1 each way with no plot", () => {
     const w = dataWindow(STANDARD, []);
     expect([w.xmin, w.xmax, windowNumber(w.ymin), windowNumber(w.ymax)]).toEqual([-11, 11, "-7.6666666666667", "7.6666666666667"]);
+  });
+});
+
+describe("isStandardWindow", () => {
+  it("tells a page's own window from the standard one, so a file's window isn't fitted over", () => {
+    expect(isStandardWindow(STANDARD)).toBe(true);
+    expect(isStandardWindow({ ...STANDARD, ymax: 6.6666666666667 })).toBe(true);
+    expect(isStandardWindow({ xmin: -0.5, xmax: 4.5, ymin: -2.5, ymax: 8, xscl: 1, yscl: 1 })).toBe(false);
   });
 });

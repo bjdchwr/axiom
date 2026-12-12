@@ -57,7 +57,8 @@ export function astToRow(a: Ast): Row {
     case "sym":
       return chars(a.name);
     case "str":
-      return chars(`"${a.v}"`);
+      // A quote in the string shows twice, as the handheld shows it, so the row reads back the same.
+      return chars(`"${a.v.replace(/"/g, '""')}"`);
     case "list":
       return [group("{", joined(a.items.map(r)))];
     case "mat":

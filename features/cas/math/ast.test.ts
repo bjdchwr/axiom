@@ -38,3 +38,17 @@ describe("parse and print", () => {
     expect(() => parse(s)).toThrow(msg);
   });
 });
+
+describe("quotes inside a string", () => {
+  // Two quotes in a string are one quote, as the handheld reads "a""b" and as Giac writes one back.
+  it("reads a doubled quote as one", () => {
+    expect(parse('"hello"""')).toEqual({ k: "str", v: 'hello"' });
+    expect(parse('"a""b"')).toEqual({ k: "str", v: 'a"b' });
+    expect(parse('""""')).toEqual({ k: "str", v: '"' });
+    expect(parse('""')).toEqual({ k: "str", v: "" });
+  });
+  it("writes a quote twice again", () => {
+    for (const s of ['"hello"""', '"a""b"', '""""', 'len("say ""hi""")']) expect(print(parse(s))).toBe(s);
+  });
+  it("still ends a string at a single quote", () => expect(print(parse('"a"+"b"'))).toBe('"a"+"b"'));
+});

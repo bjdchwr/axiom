@@ -233,9 +233,11 @@ export function tokenize(src: string, asTyped = false): Tok[] {
       continue;
     }
     if (c === '"') {
+      // Two quotes inside a string are one quote in it, as the handheld reads
+      // "a""b" (checked on a real CX II CAS) and as Giac writes one back.
       let v = "";
       i++;
-      while (i < chars.length && peek() !== '"') v += take();
+      while (i < chars.length && (peek() !== '"' || peek(1) === '"')) v += peek() === '"' ? (i++, take()) : take();
       i++;
       out.push({ t: "str", v });
       space = false;

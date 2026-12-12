@@ -2,8 +2,8 @@
 import { describe, expect, it } from "vitest";
 import type { Key } from "../keys";
 import { newPage, type GraphsPage } from "../state/document";
-import { graphKey, openPSurface, openScatter, PLOT_PARAMS, traceMove } from "./graph-keys";
-import { STANDARD } from "./model";
+import { deY, graphKey, openParametric, openPolar, openPSurface, openScatter, PLOT_PARAMS, traceMove } from "./graph-keys";
+import { parNames, STANDARD } from "./model";
 
 const graphs = () => newPage("graphs") as GraphsPage;
 
@@ -85,5 +85,25 @@ describe("Scatter plot entry", () => {
   it("plots nothing until both lists are named", () => {
     const p = graphKey(openScatter(graphs()), { k: "char", c: "a" }).page;
     expect(graphKey(p, { k: "enter" }).effect).toBeNull();
+  });
+});
+
+describe("parametric and polar curves", () => {
+  // As the handheld numbers them: r1 beside x1 (checked on a real CX II CAS).
+  const curve = (n: number, polar?: boolean) => ({ n, x: "t", y: polar ? "" : "t", xRow: [], yRow: [], tmin: 0, tmax: 1, tstep: 0.1, ...(polar ? { polar } : {}) });
+  it("numbers polar curves apart from parametric ones", () => {
+    const p = { ...graphs(), parametrics: [curve(1), curve(2)] };
+    expect(openPolar(p).editing).toBe(1);
+    expect(openParametric(p).editing).toBe(3);
+    const both = { ...p, parametrics: [curve(1), curve(1, true)] };
+    expect(openPolar(both).editing).toBe(2);
+    // Editing r1 opens r1, not x1.
+    expect(openPolar(both, false, 1).parDraft?.polar).toBe(true);
+    expect(openParametric(both, false, 1).parDraft?.polar).toBeUndefined();
+    // A polar curve has no y, so it leaves y1 to a Diff Eq.
+    expect(deY({ ...graphs(), parametrics: [curve(1, true)] }, 1)).toBe(1);
+  });
+  it("gives x1 and r1 engine names of their own", () => {
+    expect(parNames(3, 1)).not.toEqual(parNames(3, 1, true));
   });
 });

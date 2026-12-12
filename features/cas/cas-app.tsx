@@ -36,6 +36,8 @@ import { CasEngine, definedFunctions, definedNames, type EngineProgress, type En
 import { definedSources, readDefinition } from "./engine/program";
 import { fillRegion, groupIndex, groupWithNext, LAYOUTS, moveSplit, nextRegion, selectLayout, splitWith, swapApp, ungroup, unitOf, units } from "./state/layout";
 import { deletePage, deleteProblem, movePage, renameProblem } from "./state/pages";
+import { changesContent } from "./state/dirty";
+import { storedValueKey, storesToValue, withStoredValues } from "./tns/sym";
 import { LayoutFrame } from "./screen/layout-frame";
 import { PageSorter } from "./screen/page-sorter";
 import { libraryDefinition, loadLibraries } from "./files/library";
@@ -69,7 +71,7 @@ import { recognise } from "./graphs/mathdraw";
 import { Graph3D, psurfaceNames, surfaceName } from "./graphs/graph3d";
 import { classify as classifyConic, feature as conicFeature, type ConicFeature } from "./graphs/conics";
 import { seqDefinition } from "./graphs/sequence";
-import { autoScale, fnName, marksAfterEdit, parNames, sameMark, relName, STANDARD, dataWindow as zoomDataWindow, windowInput, windowNumber, windowText, windowValue, withAutoScales, zoomed, type Mark, type Samples, type TraceStop } from "./graphs/model";
+import { autoScale, fnName, isPar, marksAfterEdit, parNames, sameMark, relName, STANDARD, dataWindow as zoomDataWindow, windowInput, windowNumber, windowText, windowValue, withAutoScales, zoomed, type Mark, type Samples, type TraceStop } from "./graphs/model";
 import { Keypad } from "./keypad/keypad";
 import { keyFromEvent, typedKeys, type Key } from "./keys";
 import { comboOf, dialogToWizard, Extensions, reservedReason, withPacks } from "./extend";
@@ -108,7 +110,7 @@ import { HOME_START, HomeScreen, homeKeyPress, type HomeAction, type HomeSel } f
 import * as files from "./files/store";
 import { addFiles, record } from "./files/upload";
 import { classify, decodeTns } from "./tns/decode";
-import { droppedMessage, exportTns } from "./tns/export";
+import { addLoss, droppedMessage, exportTns, leftOut, type ExportLoss } from "./tns/export";
 import { writeToDisk } from "./files/disk";
 import { isShareFragment, readShareFragment, AXIOM_EXT, axiomFile, shareFragment } from "./files/share";
 import { ShareMenu } from "./screen/share-menu";
@@ -339,6 +341,22 @@ const freshScratch = (): Saved => ({ doc: withScratchPages(newDocument()), setti
 const stem = (name: string) => name.replace(/\.tns$/i, "");
 
 /**
+ * A problem's Graphs pages' own copies of their curves (graphs/definitions.ts), in the engine
+ * holding that problem's variables: on opening, and whenever the problem is shown again (an
+ * opened .tns brings no engine definitions for its other problems, so their pages had none).
+ * Those already among the engine's definitions came back with them.
+ */
+async function definePages(e: CasEngine, pages: Page[], problem: number, settings: Settings) {
+  for (const pg of pages)
+    if (pg.kind === "graphs" && problemOf(pg) === problem)
+      for (const d of pageDefinitions(pg, settings)) {
+        if (e.saved.includes(d)) continue;
+        await e.giac(d);
+        e.remember(d);
+      }
+}
+
+/**
  * The whole calculator: one document, its pages, the engine, and the key
  * routing that sends every key press (keyboard or keypad) to the active
  * page, or to whichever menu or dialog is open over it.
@@ -358,6 +376,13 @@ export function CasApp() {
   const [doc, setDoc] = useState<CasDocument>(newDocument);
   const [settings, setSettings] = useState<Settings>(DEFAULT_SETTINGS);
   const [status, setStatus] = useState<EngineStatus>("loading");
+  /**
+   * A document's definitions are still going into the engine (opening it, or the
+   * last visit's at start-up): its pages wait, or a Graphs page would sample its
+   * curves before they're defined and stay blank.
+   */
+  const [definingDoc, setDefiningDoc] = useState(false);
+  const engineReady = !definingDoc && (status === "ready" || status === "busy");
   const [progress, setProgress] = useState<EngineProgress | null>(null);
   // The first visit's loading screen stands in for the engine pill until it flies into its place.
   const [splash, setSplash] = useState(false);
@@ -620,17 +645,16 @@ export function CasApp() {
       // The engine is given the active problem's definitions below: no swap on opening.
       shownProblem.current = problemOf(saved.doc.pages[saved.doc.active]);
       opening.current = shownProblem.current;
+      setDefiningDoc(true);
       setDoc(saved.doc);
       setSettings(saved.settings);
-      startupReady.current = e.restore(saved.definitions).then(async () => {
-        // Each Graphs page's own names, for documents saved before pages had them.
-        for (const pg of saved.doc.pages)
-          if (pg.kind === "graphs")
-            for (const d of pageDefinitions(pg, saved.settings)) {
-              await e.giac(d);
-              e.remember(d);
-            }
-      });
+      startupReady.current = e
+        .restore(saved.definitions)
+        .then(async () => {
+          // Each Graphs page's own names, for documents saved before pages had them.
+          await definePages(e, saved.doc.pages, shownProblem.current, saved.settings);
+        })
+        .finally(() => setDefiningDoc(false));
       setDefined(definedNames(saved.definitions));
     }
     else {
@@ -654,10 +678,42 @@ export function CasApp() {
   // Opening a document isn't a change.
   const current = useRef({ doc, settings, openPath, isScratch, dirty });
   current.current = { doc, settings, openPath, isScratch, dirty };
+  /**
+   * The values of the variables whose definition names another (b:=a^2), as the engine holds them,
+   * by storedValueKey (tns/sym.ts): read once the engine has them, so a saved or exported document
+   * keeps b as 25, as the handheld does, and not as a^2 (which would follow a changed later).
+   */
+  const storedValues = useRef(new Map<string, string>());
+  /** The engine's definitions as a document keeps them: each such variable as its value. */
+  const engineDefs = useCallback(() => withStoredValues(engine.current?.saved ?? [], storedValues.current), []);
   const snapshot = useCallback((): Saved => {
     const { doc: d, settings: st } = current.current;
-    return { doc: d, settings: st, definitions: engine.current?.saved ?? [] };
-  }, []);
+    return { doc: d, settings: st, definitions: engineDefs() };
+  }, [engineDefs]);
+  useEffect(() => {
+    const e = engine.current;
+    if (!e || !engineReady) return;
+    const defs = e.saved;
+    const wanted = [...storesToValue(defs)].map(([name, i]) => [name, storedValueKey(defs, i)] as const);
+    // Only what the definitions still need is kept (another problem's went into the document as it was left).
+    storedValues.current = new Map(wanted.flatMap(([, key]) => (storedValues.current.has(key) ? [[key, storedValues.current.get(key)!]] : [])));
+    let gone = false;
+    void (async () => {
+      for (const [name, key] of wanted) {
+        if (gone) return;
+        if (storedValues.current.has(key)) continue;
+        // The value as stored (eval one level: c:=x^2+q stays x^2+q after q:=2), as text.
+        const m = /^"([\s\S]*)"$/.exec((await e.giac(`string(eval(${name},1))`)).trim());
+        const value = m?.[1]!.replace(/""/g, '"');
+        // A decimal is left as it was worked out: Giac's text has fewer digits than the engine holds.
+        if (gone || !value || /error/i.test(value) || /\d\.\d|(^|\D)\.\d/.test(value)) continue;
+        storedValues.current.set(key, value);
+      }
+    })();
+    return () => {
+      gone = true;
+    };
+  }, [defined, engineReady]);
   // My Documents ▸ Back Up Everything: every document and the Scratchpad, the open one as it is now, saved or not.
   const backupAll = useCallback(() => {
     const c = current.current;
@@ -675,13 +731,18 @@ export function CasApp() {
     }
     else setPref("current", { saved: snapshot(), path: c.openPath, dirty: c.dirty } satisfies Cached);
   }, [snapshot]);
+  /** The document and settings the last run below saw: a change is only unsaved work if it changes what the file holds. */
+  const seen = useRef({ doc, settings });
   useEffect(() => {
+    const before = seen.current;
+    seen.current = { doc, settings };
     if (!restored.current) return;
     if (skipSave.current) {
       skipSave.current = false;
       return;
     }
-    if (!current.current.isScratch) {
+    // Moving between pages, or an opened file's variables going into the engine, is kept but isn't a change (state/dirty.ts).
+    if (!current.current.isScratch && (JSON.stringify(settings) !== JSON.stringify(before.settings) || changesContent(before.doc, doc))) {
       setDirty(true);
       current.current.dirty = true;
     }
@@ -728,7 +789,7 @@ export function CasApp() {
     const from = shownProblem.current;
     if (!e || from === activeProblem) return;
     shownProblem.current = activeProblem;
-    const leaving = e.saved;
+    const leaving = engineDefs();
     const arriving: string[] = latestDoc.current.problems?.[String(activeProblem)] ?? [];
     setDoc((d) => {
       const problems: Record<string, string[]> = { ...(d.problems ?? {}), [String(from)]: leaving };
@@ -736,11 +797,18 @@ export function CasApp() {
       return { ...d, problems };
     });
     lastAns.current = undefined;
+    // The problem's pages wait for its variables and curves, as on opening (a Graphs page sampled before would stay blank).
+    setDefiningDoc(true);
     void (async () => {
-      await e.clearAll();
-      await e.restore(arriving);
-      setDefined(definedNames(arriving));
-      await applyPending(activeProblem);
+      try {
+        await e.clearAll();
+        await e.restore(arriving);
+        await definePages(e, latestDoc.current.pages, activeProblem, current.current.settings);
+        setDefined(definedNames(e.saved));
+        await applyPending(activeProblem);
+      } finally {
+        setDefiningDoc(false);
+      }
     })();
   }, [activeProblem]); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -1483,8 +1551,8 @@ export function CasApp() {
         try {
           const [xText, yText] = xy ?? [texts[0]!, texts[1]!];
           defs = [
-            `${parNames(p.id, n)[0]}(t):=${translate(parse(xText), settings).giac}`,
-            `${parNames(p.id, n)[1]}(t):=${translate(parse(yText), settings).giac}`,
+            `${parNames(p.id, n, polar)[0]}(t):=${translate(parse(xText), settings).giac}`,
+            `${parNames(p.id, n, polar)[1]}(t):=${translate(parse(yText), settings).giac}`,
           ];
           range = [];
           for (const t of texts.slice(polar ? 1 : 2))
@@ -1508,7 +1576,8 @@ export function CasApp() {
         say(polar ? `Plotted r${n}(θ)=${texts[0]}` : `Plotted x${n}(t)=${texts[0]}, y${n}(t)=${texts[1]}`);
         offerSliders(polar ? texts.slice(0, 1) : texts.slice(0, 2), polar ? ["θ"] : ["t"], p);
         setGraphs((g) => {
-          const rest = (g.parametrics ?? []).filter((c) => c.n !== n);
+          // Polar curves are numbered apart from parametric ones: r1 replaces r1, not x1.
+          const rest = (g.parametrics ?? []).filter((c) => !isPar(c, n, polar));
           const curve = {
             n,
             x: texts[0]!,
@@ -2058,6 +2127,8 @@ export function CasApp() {
     shownProblem.current = problemOf(saved.doc.pages[saved.doc.active]);
     opening.current = shownProblem.current;
     latestDoc.current = saved.doc;
+    // Its pages wait for its definitions (with the doc, in one render: a Graphs page never samples the old engine).
+    setDefiningDoc(true);
     setDoc(saved.doc);
     setSettings(saved.settings);
     setIsScratch(scratch);
@@ -2065,17 +2136,16 @@ export function CasApp() {
     setDirty(wasDirty);
     current.current = { ...current.current, doc: saved.doc, settings: saved.settings, openPath: path, isScratch: scratch, dirty: wasDirty };
     setView("doc");
-    await e.clearAll();
-    await e.applySettings(saved.settings);
-    await e.restore(saved.definitions);
-    for (const pg of saved.doc.pages)
-      if (pg.kind === "graphs")
-        for (const d of pageDefinitions(pg, saved.settings)) {
-          await e.giac(d);
-          e.remember(d);
-        }
-    setDefined(definedNames(e.saved));
-    await applyPending(shownProblem.current);
+    try {
+      await e.clearAll();
+      await e.applySettings(saved.settings);
+      await e.restore(saved.definitions);
+      await definePages(e, saved.doc.pages, shownProblem.current, saved.settings);
+      setDefined(definedNames(e.saved));
+      await applyPending(shownProblem.current);
+    } finally {
+      setDefiningDoc(false);
+    }
   }, [applyPending, own]);
 
   const remember = useCallback((path: string) => {
@@ -2123,7 +2193,8 @@ export function CasApp() {
       }
       try {
         const imported = importTns(decodeTns(bytes), stem(name));
-        const saved: Saved = { doc: imported.doc, settings: DEFAULT_SETTINGS, definitions: [] };
+        // The document opens with its own Document Settings, as on the handheld.
+        const saved: Saved = { doc: imported.doc, settings: imported.settings, definitions: [] };
         await files.cacheImport(path, saved);
         remember(path);
         await openSaved(saved, path);
@@ -2186,8 +2257,8 @@ export function CasApp() {
       bytes = new TextEncoder().encode(py.source);
     } else {
       const r = exportTns(saved.doc, saved.settings, saved.definitions);
-      if (r.dropped) {
-        toast(`Saved in My Documents. ${name} on the computer wasn't changed: ${droppedMessage(r)?.replace(/; the rest is in the file\.$/, ".")}`);
+      if (r.dropped || leftOut(r)) {
+        toast(`Saved in My Documents. ${name} on the computer wasn't changed: ${droppedMessage(r, { rest: false })}`);
         return;
       }
       bytes = r.bytes;
@@ -2240,8 +2311,8 @@ export function CasApp() {
       return;
     }
     const r = exportTns(saved.doc, saved.settings, saved.definitions);
-    if (r.dropped) {
-      toast(`Saved in My Documents. ${name} on the handheld wasn't changed: ${droppedMessage(r)?.replace(/; the rest is in the file\.$/, ".")}`);
+    if (r.dropped || leftOut(r)) {
+      toast(`Saved in My Documents. ${name} on the handheld wasn't changed: ${droppedMessage(r, { rest: false })}`);
       return;
     }
     if (rec.disk !== "yes") {
@@ -2426,12 +2497,9 @@ export function CasApp() {
   }, [closeDocument, writeNow]);
 
   /** A saved document as .tns bytes; pages that can't be written are added to `dropped` when it's given. */
-  const tnsOf = useCallback((saved: Saved, dropped?: { dropped: number; droppedKinds: string[] }): Uint8Array => {
+  const tnsOf = useCallback((saved: Saved, dropped?: ExportLoss): Uint8Array => {
     const r = exportTns(saved.doc, saved.settings, saved.definitions);
-    if (dropped) {
-      dropped.dropped += r.dropped;
-      for (const k of r.droppedKinds) if (!dropped.droppedKinds.includes(k)) dropped.droppedKinds.push(k);
-    }
+    if (dropped) addLoss(dropped, r);
     return r.bytes;
   }, []);
 
@@ -2440,7 +2508,7 @@ export function CasApp() {
       const rec = await files.getFile(path);
       if (!rec || rec.type !== "file") return;
       const name = files.nameOf(path);
-      const lost = { dropped: 0, droppedKinds: [] as string[] };
+      const lost: ExportLoss = { dropped: 0, droppedKinds: [] };
       const bytes = rec.bytes && !rec.edited ? rec.bytes : rec.doc ? tnsOf(rec.doc, lost) : null;
       if (!bytes) return;
       download(new Blob([bytes as BlobPart]), /\.\w+$/.test(name) ? name : `${name}.tns`);
@@ -2734,7 +2802,7 @@ export function CasApp() {
             ? g.functions.find((f) => !f.hidden)
             : (g.parametrics ?? []).find((c) => !c.hidden && Boolean(c.polar) === (id === "pathPolar"));
         if (!target) return setError(`Error: No ${id === "pathFn" ? "function" : id === "pathPar" ? "parametric curve" : "polar curve"} to follow`), true;
-        setGraphs((q) => ({ ...q, tool: null, pathPlot: { kind: id === "pathFn" ? "fn" : "par", n: target.n, started: Date.now() } }));
+        setGraphs((q) => ({ ...q, tool: null, pathPlot: { kind: id === "pathFn" ? "fn" : "par", n: target.n, ...("polar" in target && target.polar ? { polar: true } : {}), started: Date.now() } }));
         return true;
       }
       case "pathSetup":
@@ -3038,13 +3106,20 @@ export function CasApp() {
       delete problems[String(now)];
       setDoc({ ...next, problems });
       lastAns.current = undefined;
-      if (e)
+      if (e) {
+        setDefiningDoc(true);
         void (async () => {
-          await e.clearAll();
-          await e.restore(arriving);
-          setDefined(definedNames(arriving));
-          await applyPending(now);
+          try {
+            await e.clearAll();
+            await e.restore(arriving);
+            await definePages(e, next.pages, now, current.current.settings);
+            setDefined(definedNames(e.saved));
+            await applyPending(now);
+          } finally {
+            setDefiningDoc(false);
+          }
         })();
+      }
     },
     [applyPending],
   );
@@ -3363,7 +3438,7 @@ export function CasApp() {
         setWizard(openWizard({ kind: "wizard", title: "Save As", arrows: false, fields: [{ label: "File Name:", value: isScratch || doc.title === "Untitled" ? "" : doc.title }], build: "saveas:{0}" }));
       }
       else if (action.id === "fileDownload") {
-        const r = exportTns(doc, settings, engine.current?.saved);
+        const r = exportTns(doc, settings, engineDefs());
         download(new Blob([r.bytes as BlobPart]), `${doc.title}.tns`);
         const warn = droppedMessage(r);
         if (warn) toast(warn);
@@ -3475,7 +3550,7 @@ export function CasApp() {
         } else if (action.id === "browseUpload") uploadInput.current?.click();
         else if (action.id === "browseDownload" && r && !r.folder && r.path !== UNSAVED) void downloadFile(r.path);
         else if (action.id === "browseExportAll") {
-          const lost = { dropped: 0, droppedKinds: [] as string[] };
+          const lost: ExportLoss = { dropped: 0, droppedKinds: [] };
           void files
             .exportAll((rec) => (rec.doc ? tnsOf(rec.doc, lost) : null))
             .then((zip) => {
@@ -3500,7 +3575,7 @@ export function CasApp() {
           void (async () => {
             const rec = await files.getFile(r.path);
             if (!rec) return;
-            const lost = { dropped: 0, droppedKinds: [] as string[] };
+            const lost: ExportLoss = { dropped: 0, droppedKinds: [] };
             const bytes = rec.bytes && !rec.edited ? rec.bytes : rec.doc ? tnsOf(rec.doc, lost) : null;
             if (!bytes) return;
             const name = /\.\w+$/.test(r.name) ? r.name : `${r.name}.${h.info.ext.file || "tns"}`;
@@ -4382,7 +4457,7 @@ export function CasApp() {
         if (badName(name)) return setError("Error: Invalid file name");
         void (async () => {
           const path = files.join(folder, await files.freeName(folder, `${name}.tns`));
-          const s: Saved = { doc: { ...current.current.doc, title: stem(files.nameOf(path)) }, settings: current.current.settings, definitions: engine.current?.saved ?? [] };
+          const s: Saved = { doc: { ...current.current.doc, title: stem(files.nameOf(path)) }, settings: current.current.settings, definitions: engineDefs() };
           try {
             await files.put({ path, type: "file", doc: s, size: files.sizeOf(s), modified: Date.now() });
           } catch (err) {
@@ -5447,7 +5522,7 @@ export function CasApp() {
   /** Another region's app on a page laid out with several: drawn as it stands, taking no keys. */
   const renderOther = (p: Page): ReactNode => {
     const none = () => undefined;
-    const ready = status === "ready" || status === "busy";
+    const ready = engineReady;
     switch (p.kind) {
       case "calculator":
         return <CalculatorApp page={p} onPick={none} onCaret={none} onWarning={none} onCursor={none} onSelect={none} />;
@@ -6316,7 +6391,7 @@ export function CasApp() {
   };
   const currentOutgoing = (): Outgoing | null => {
     if (view !== "doc") return null;
-    const r = exportTns(doc, settings, engine.current?.saved);
+    const r = exportTns(doc, settings, engineDefs());
     return { name: isScratch ? "Scratchpad" : doc.title, bytes: r.bytes, warn: droppedMessage(r) };
   };
   const dialogNow = (): AgentDialog | null => {
@@ -6665,6 +6740,13 @@ export function CasApp() {
   // shortcut: citations are checked against the document when the chat redraws, not on every edit; pass a doc version if one goes stale.
   const infoTitle = isScratch ? "Scratchpad" : doc.title;
   const infoPages = pageNames.join("\n");
+  /**
+   * The angle the top bar shows: a Graphs page's Graphing Angle and a Geometry page's Geometry
+   * Angle (Degree unless changed) when they aren't Auto, else the document's. Checked on a real
+   * CX II CAS: a new Geometry page in a Radian document shows DEG, and RAD once its angle is Auto.
+   */
+  const ownAngle = page?.kind === "geometry" ? (page.gsettings?.geoAngle ?? "Degree") : page?.kind === "graphs" ? page.gsettings?.graphAngle : undefined;
+  const shownAngle = ({ Radian: "RAD", Degree: "DEG", Gradian: "GRAD" } as const)[ownAngle ?? ""] ?? (settings.angle === "rad" ? "RAD" : settings.angle === "deg" ? "DEG" : "GRAD");
   const infoDirty = !isScratch && dirty;
   const infoSaved = !isScratch && Boolean(openPath);
   const infoHighlights = view === "doc" ? shownHighlights.length : 0;
@@ -7103,9 +7185,10 @@ export function CasApp() {
                   setView(view === "new" ? backTo.current : "home");
                 }
               }}
-              angle={settings.angle === "rad" ? "RAD" : settings.angle === "deg" ? "DEG" : "GRAD"}
+              angle={view === "doc" ? shownAngle : settings.angle === "rad" ? "RAD" : settings.angle === "deg" ? "DEG" : "GRAD"}
               onSelectPage={(u) => setDoc((d) => ({ ...d, active: units(d)[u]?.pages[0] ?? d.active }))}
-              onToggleAngle={() => {
+              // A page with its own angle setting keeps it: the click changes only the document's.
+              onToggleAngle={view === "doc" && ownAngle && ownAngle !== "Auto" ? undefined : () => {
                 const next: Settings = { ...settings, angle: settings.angle === "rad" ? "deg" : settings.angle === "deg" ? "grad" : "rad" };
                 setSettings(next);
                 void engine.current?.applySettings(next);
@@ -7238,7 +7321,7 @@ export function CasApp() {
                   start={page.table.start}
                   step={page.table.step}
                   giac={engine.current?.giac ?? null}
-                  ready={status === "ready" || status === "busy"}
+                  ready={engineReady}
                   className="absolute inset-0"
                 />
               )}
@@ -7264,7 +7347,7 @@ export function CasApp() {
                 <DataStatsApp
                   page={page}
                   giac={engine.current?.giac ?? null}
-                  ready={status === "ready" || status === "busy"}
+                  ready={engineReady}
                   defined={defined}
                   toGiac={(text) => translate(parse(text), settings).giac}
                   onAxis={(axis) => runAction({ kind: "app", id: `dsAxis:${axis}` })}
@@ -7343,7 +7426,7 @@ export function CasApp() {
                 <Graph3D
                   page={page}
                   giac={engine.current?.giac ?? null}
-                  ready={status === "ready" || status === "busy"}
+                  ready={engineReady}
                   onTurn={(dy, dp) => setGraphs((g) => {
                     const v = { yaw: -0.7, pitch: 0.55, ...g.view3d };
                     return { ...g, view3d: { yaw: v.yaw + dy, pitch: Math.max(-1.5, Math.min(1.5, v.pitch + dp)) } };
@@ -7358,7 +7441,7 @@ export function CasApp() {
                   page={page}
                   highlights={pageHighlights}
                   giac={engine.current?.giac ?? null}
-                  ready={status === "ready" || status === "busy"}
+                  ready={engineReady}
                   onSamples={(s) => (samples.current = s)}
                   onPoints={(p) => (fitPoints.current = p)}
                   onWindow={(window) => setGraphs((g) => ({ ...g, window }))}
@@ -7392,7 +7475,7 @@ export function CasApp() {
                   }}
                   onEditFn={(n) => setGraphs((g) => openEntry(g, n))}
                   onEditRel={(n) => setGraphs((g) => openRelation(g, n))}
-                  onEditPar={(n) => setGraphs((g) => (g.parametrics?.find((c) => c.n === n)?.polar ? openPolar(g, settings.angle === "deg", n) : openParametric(g, settings.angle === "deg", n)))}
+                  onEditPar={(n, polar) => setGraphs((g) => (polar ? openPolar(g, settings.angle === "deg", n) : openParametric(g, settings.angle === "deg", n)))}
                   onEditSeq={(n) => setGraphs((g) => openSequence(g, n))}
                   onDESettings={() => graphAction("deSettings")}
                   onSlider={(name, value, final) => {

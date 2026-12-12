@@ -14,6 +14,9 @@ import { isReservedName, parse } from "../math/ast";
 import { editorKey, emptyEdit, rowText, setRow } from "../math/editor";
 import { astToRow, chars, type Row } from "../math/tree";
 import type { ListsColumn, ListsPage } from "../state/document";
+import type { Settings } from "../engine/evaluate";
+import { formatFloat } from "../engine/format";
+import { setNumberStyle } from "../engine/number-style";
 
 export const COLS = 26;
 export const letter = (i: number) => String.fromCharCode(65 + i);
@@ -98,7 +101,12 @@ export function textAt(p: ListsPage, row: number, col: number): string | null {
 /** What a cell shows when it isn't being edited: the formula row's formula, else the worked-out value. */
 export function displayRow(p: ListsPage, row: number, col: number): Row {
   if (row === 0) return chars(rawAt(p, 0, col));
-  if (row === 1) return rawAt(p, 1, col) ? editRow(p, 1, col) : [];
+  if (row === 1) {
+    if (rawAt(p, 1, col)) return editRow(p, 1, col);
+    // A Data Capture column (from a .tns) shows its =capture(…), as the handheld does; its cells hold what it captured.
+    const capture = p.cols[col]?.capture;
+    return capture ? formulaRow(formulaPrefix(p, col), capture.replace(/^=/, "")) : [];
+  }
   // Text shows without its quotes, as the handheld shows a result's name ("Title" as Title).
   const text = textAt(p, row, col);
   if (text !== null) return chars(text);
@@ -203,7 +211,8 @@ export function listsKey(p: ListsPage, key: Key): { page: ListsPage; effect: Lis
       // The formula row is stored as =formula, without the column's name:= in front of it.
       if (row === 1) {
         const prefix = formulaPrefix(p, col);
-        const body = text.startsWith(prefix) ? text.slice(prefix.length) : text.replace(/^=/, "");
+        // An = typed after the one already there is the same =: a formula never starts ==.
+        const body = (text.startsWith(prefix) ? text.slice(prefix.length) : text).replace(/^\s*=+/, "");
         text = body.trim() ? `=${body}` : "";
       }
       if (row === 0 && text && !/^[a-zA-Z]\w*$/.test(text)) return done({ ...p, edit: null }, { error: "Error: Invalid name" });
@@ -269,7 +278,11 @@ export function listsKey(p: ListsPage, key: Key): { page: ListsPage; effect: Lis
     case "template": {
       // Typing on a cell starts editing it afresh; on the formula row, after the column's name:= (or =).
       const start = row === 1 ? setRow(chars(formulaPrefix(p, col))) : emptyEdit();
-      const next = editorKey(start, key);
+      // There, an = typed (or pasted) first is the one already shown, as on the handheld (checked on a
+      // real CX II CAS): = then 2 is =2, never ==2.
+      const own: Key | null =
+        row !== 1 ? key : key.k === "char" ? (key.c === "=" ? null : key) : key.k === "text" || key.k === "paste" ? { ...key, text: key.text.replace(/^=+/, "") } : key;
+      const next = own && editorKey(start, own);
       return done({ ...p, edit: next ?? start });
     }
     default:
@@ -691,8 +704,45 @@ export function columnRefs(text: string, cols: ListsColumn[]): string {
  * still changing after one pass more than there are columns go round in a
  * circle, and show Error. Returns the new values and the engine definitions made.
  */
+/** A number as typed in a cell: a whole number, a decimal or a fraction, with its sign and exponent. */
+const TYPED_NUMBER = /^[-−]?(?:\d+\.?\d*|\.\d+)(?:[eEᴇ][-−]?\d+)?(?:\/[-−]?\d+)?$/;
+
+/**
+ * What a typed number shows in a calculation mode, worked out without the
+ * engine (an opened file's sheet, before anything is recalculated): a decimal
+ * in the display digits in Approximate (1 is 1., 1/2 is 0.5) and in Auto when it
+ * has a point or an exponent; else the fraction in lowest terms (2/4 is 1/2,
+ * and 1.5 is 3/2 in Exact). Null for anything else, which shows as typed.
+ */
+export function typedNumberShown(text: string, settings: Pick<Settings, "mode" | "digits" | "fix" | "exp">, mode = settings.mode): string | null {
+  const m = /^([-−])?(\d*)(?:\.(\d*))?(?:[eEᴇ]([-−]?\d+))?(?:\/([-−]?\d+))?$/.exec(text.trim());
+  if (!m || !TYPED_NUMBER.test(text.trim())) return null;
+  const [, sign, whole = "", frac = "", exp, over] = m;
+  const e = Number((exp ?? "0").replace("−", "-")) - frac.length;
+  let num = BigInt(`${whole}${frac}` || "0") * 10n ** BigInt(Math.max(e, 0));
+  let den = 10n ** BigInt(Math.max(-e, 0)) * BigInt((over ?? "1").replace("−", "-"));
+  if (den === 0n) return null;
+  if (sign) num = -num;
+  if (den < 0n) [num, den] = [-num, -den];
+  const decimal = text.includes(".") || exp !== undefined;
+  if (mode === "approx" || (mode === "auto" && decimal)) {
+    const was = setNumberStyle({ fix: settings.fix, exp: settings.exp });
+    try {
+      return formatFloat(Number(num) / Number(den), settings.digits);
+    } finally {
+      setNumberStyle(was);
+    }
+  }
+  const gcd = (a: bigint, b: bigint): bigint => (b === 0n ? (a < 0n ? -a : a) : gcd(b, a % b));
+  const g = gcd(num, den) || 1n;
+  num /= g;
+  den /= g;
+  return den === 1n ? `${num}` : `${num}/${den}`;
+}
+
 export async function recalc(p: ListsPage, run: Evaluate, statValues?: () => Promise<string[] | null>): Promise<{ page: ListsPage; definitions: string[] }> {
-  const isFormula = (c: ListsColumn) => Boolean(c.formula) || c.cells.some((x) => x.startsWith("="));
+  // A Data Capture column's cells are what it captured, never worked out again (Axiom can't capture).
+  const isFormula = (c: ListsColumn) => Boolean(c.formula) || (!c.capture && c.cells.some((x) => x.startsWith("=")));
   // Formula cells start blank, so a reference to one not worked out yet isn't its formula text.
   const cols = p.cols.map((c) => ({ ...c, values: c.cells.map((x) => (x.startsWith("=") ? "" : x)) }));
   const plain: string[] = [];
@@ -700,7 +750,8 @@ export async function recalc(p: ListsPage, run: Evaluate, statValues?: () => Pro
   const valueAt = (row: number, col: number) => cols[col]?.values[row - 2] ?? "";
   const define = async (c: (typeof cols)[number]) => {
     if (!c.name) return [];
-    let vals = c.values.slice();
+    // A typed cell goes into the list as typed (1/2, not the 0.5 Approximate shows), as on the handheld.
+    let vals = c.values.map((v, i) => (c.cells[i] && !c.cells[i]!.startsWith("=") && !c.capture ? c.cells[i]! : v));
     while (vals.length && !vals.at(-1)) vals.pop();
     vals = vals.map((v) => v || "undef");
     const r = await run(`${c.name}:={${vals.join(",")}}`);
@@ -712,6 +763,18 @@ export async function recalc(p: ListsPage, run: Evaluate, statValues?: () => Pro
     const m = ci === undefined ? undefined : p.colModes?.[ci];
     return run(m === "approx" ? `approx(${body})` : m === "exact" ? `exact(${body})` : body);
   };
+  // A typed number shows in the document's mode (or its column's), as the handheld shows it: 1 as 1.
+  // and 1/2 as 0.5 in Approximate, 1.5 as 3/2 in Exact, 2/4 as 1/2 in either other mode; what was typed
+  // stays as it was (checked on a real CX II CAS). Anything else typed (2+3, π) shows as typed.
+  // One engine call a column.
+  for (const [ci, c] of cols.entries()) {
+    if (c.formula) continue;
+    const at = c.cells.flatMap((x, i) => (TYPED_NUMBER.test(x.trim()) ? [i] : []));
+    if (!at.length) continue;
+    const r = await formula(`={${at.map((i) => c.cells[i]!.trim()).join(",")}}`, ci);
+    const got = r.ok ? splitList(r.text) : [];
+    if (got.length === at.length) at.forEach((i, k) => (c.values[i] = got[k]!));
+  }
   // Plain columns first, so formulas elsewhere can use their names.
   for (const c of cols) if (!isFormula(c)) plain.push(...(await define(c)));
   const passes = cols.length + 1;

@@ -651,6 +651,16 @@ export function DataStatsApp({
     };
     let curveStops: () => Stop[][] = () => [];
 
+    // A page saved with no caption (an empty one): the handheld names none and scatters nothing (checked on a real CX II CAS).
+    if (!w && captionOf === "") {
+      g.font = `${fs}px "Source Sans 3 Variable", sans-serif`;
+      g.textAlign = "left";
+      g.fillStyle = palette.casInk;
+      g.fillText("Caption: <none>", fs * 0.5, fs * 1.4);
+      drawTexts();
+      return;
+    }
+
     if (!w && captionOf && captionVals) {
       // As the handheld shows a page with no variable yet: the caption list's values as labelled dots
       // scattered over it, each in its own place for the page (seeded, so they don't jump about).

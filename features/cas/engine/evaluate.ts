@@ -466,11 +466,33 @@ async function formOnParts(
   return { ok: true, input, output, outputText: print(output) };
 }
 
-async function evaluateText(
-  typedText: string,
-  giac: Giac,
-  opts: { settings: Settings; ans?: Ast; approx?: boolean; seen?: Set<string>; values?: boolean; io?: ProgramIO },
-): Promise<EvalResult> {
+type TextOpts = { settings: Settings; ans?: Ast; approx?: boolean; seen?: Set<string>; values?: boolean; io?: ProgramIO };
+
+/**
+ * An entry, with a library object it names as lib\obj written that way in
+ * the answer too: the engine knows it as lib.obj, and an object the open
+ * document doesn't have yet comes back unworked as vslib\area(3), as the
+ * handheld shows it (checked on a real CX II CAS).
+ */
+async function evaluateText(typedText: string, giac: Giac, opts: TextOpts): Promise<EvalResult> {
+  const typed = new Map<string, string>();
+  for (const m of typedText.matchAll(/(?:^|[^\w.\\])([A-Za-z][A-Za-z0-9]*)\\([A-Za-z]\w*)/g)) typed.set(`${m[1]}.${m[2]}`.toLowerCase(), `${m[1]}\\${m[2]}`);
+  const r = await evaluateTyped(typedText, giac, opts);
+  if (!typed.size || !r.ok) return r;
+  let renamed = false;
+  const back = (x: Ast): Ast => {
+    const to = x.k === "call" ? typed.get(x.f.toLowerCase()) : x.k === "sym" ? typed.get(x.name.toLowerCase()) : undefined;
+    if (!to) return x;
+    renamed = true;
+    return x.k === "call" ? { ...x, f: to } : { k: "sym", name: to };
+  };
+  // The entry too, which history shows: as typed, lib\obj, not the engine's lib.obj.
+  const input = mapAst(r.input, back);
+  const output = mapAst(r.output, back);
+  return renamed ? { ...r, input, output, outputText: print(output) } : r;
+}
+
+async function evaluateTyped(typedText: string, giac: Giac, opts: TextOpts): Promise<EvalResult> {
   // A library object, lib\obj, is kept as the group name lib.obj (files/library.ts).
   typedText = typedText.replace(/(^|[^\w.\\])([A-Za-z][A-Za-z0-9]*)\\([A-Za-z]\w*)/g, "$1$2.$3");
   const program = await programEntry(typedText, giac, opts, nested);

@@ -1325,6 +1325,10 @@ function exactCall(f: string, args: Ast[], ctx: Ctx): string {
         if (A[i + 1] !== undefined) out.push(A[i + 1]!, A[i]!);
         else out.push(A[i]!);
       }
+      // No otherwise: undef, as on the handheld. Giac throws "No case applies" where no piece
+      // holds, which stops its runtime and restarts the engine (a graph sampled across the gap
+      // never drew, restarting it over and over).
+      if (A.length % 2 === 0) out.push("undef");
       return g("piecewise", ...out);
     }
     case "when":

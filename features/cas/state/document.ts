@@ -32,6 +32,13 @@ export type HistoryEntry = {
   warning?: string[];
   /** What a program showed (Disp), a line per entry, each its parts: a string in quotes is plain text, anything else maths. */
   display?: string[][];
+  /**
+   * An entry read from a .tns file: its row as the file wrote it (the XML
+   * inside <sp:erow>), written back unchanged, so the handheld gets its own
+   * entry again: the mode it was worked out in, the text as typed (Ans, its
+   * templates), a program's output and the answer in its own form.
+   */
+  tns?: string;
 };
 
 /** A selected history item: up-arrow from the entry line walks these. */
@@ -50,6 +57,12 @@ export type CalculatorPage = {
   history: HistoryEntry[];
   edit: EditState;
   sel: HistorySelection | null;
+  /**
+   * A page read from a .tns: its mFlags and its entry line (<sp:auth>) as the
+   * file wrote them, and the entry line's text then (typed), so an entry line
+   * left as it came goes back unchanged.
+   */
+  tns?: { mFlags?: string; auth?: string; typed: string };
 };
 
 export type GraphFunction = {
@@ -69,7 +82,8 @@ export type GraphText = { x: number; y: number; text: string };
 
 /** A relation in x and y: x²+y²=4 draws a curve, y<x+1 shades a region. */
 export type RelationOp = "=" | "<" | ">" | "≤" | "≥" | "≠";
-export type GraphRelation = { n: number; text: string; row: Row; op: RelationOp; hidden?: boolean };
+/** colour: its own (a palette name or hex), as a file from the handheld gives each curve; unset follows its place after the functions. */
+export type GraphRelation = { n: number; text: string; row: Row; op: RelationOp; hidden?: boolean; colour?: string };
 
 /** A parametric curve: x(t) and y(t) for t from tmin to tmax in steps of tstep. */
 export type GraphParametric = {
@@ -84,6 +98,8 @@ export type GraphParametric = {
   hidden?: boolean;
   /** A polar curve r(θ): `x` holds r and `y` is unused; it's drawn as r·cos θ, r·sin θ, with t standing for θ. */
   polar?: boolean;
+  /** Its own colour (a palette name or hex), as a file from the handheld gives it; unset follows its place after the relations. */
+  colour?: string;
 };
 
 /**
@@ -149,6 +165,8 @@ export type GraphsPage = {
   hideScale?: boolean;
   /** The imported card, written back unchanged on export while the page is unedited. */
   xml?: string;
+  /** A picture behind the graph, as a .tns brings it: a data URL, and its box as fractions of the page's width (x, w) and height (y, h). */
+  image?: { src: string; x: number; y: number; w: number; h: number };
   functions: GraphFunction[];
   /** Missing on documents saved before relations existed. */
   relations?: GraphRelation[];
@@ -195,7 +213,7 @@ export type GraphsPage = {
   /** Graphs & Geometry Settings, as the dialog's fields left them. */
   gsettings?: GeoSettings;
   /** Path Plot: a point running along a graph, drawing it as it goes. */
-  pathPlot?: { kind: "fn" | "par"; n: number; started: number };
+  pathPlot?: { kind: "fn" | "par"; n: number; polar?: boolean; started: number };
   /** Path Setup: how long a Path Plot takes, in seconds. */
   pathSeconds?: number;
   /** Geometry ▸ tools on the graph: a construction drawn over it, in its coordinates. */
@@ -236,7 +254,19 @@ export type GraphsPage = {
  * cells as typed ("=" starts a cell formula). `values` holds what each cell
  * shows after the last recalculation.
  */
-export type ListsColumn = { name?: string; formula?: string; cells: string[]; values?: string[] };
+export type ListsColumn = {
+  name?: string;
+  formula?: string;
+  cells: string[];
+  values?: string[];
+  /**
+   * A .tns's Data Capture column: its =capture(…) formula, written back on
+   * export. Axiom can't capture, so its cells hold what was captured, typed.
+   */
+  capture?: string;
+  /** The width a .tns gave the column besides its native one (TI's columnWidth), written back while the width is unchanged. */
+  tiWidth?: [native: number, width: number];
+};
 /** row: 0 is the name row, 1 the ◆ formula row, 2… the cells (cell index row − 2). */
 export type ListsSel = { row: number; col: number };
 export type ListsPage = {
@@ -272,6 +302,10 @@ export type ListsPage = {
   };
   /** Column widths set with Resize, in cqw, by column; unset is the standard width. */
   widths?: Record<number, number>;
+  /** The cells' and columns' fill and text colours as a .tns brought them (TI's <tb:color>), written back on export as they came. */
+  tiColor?: string;
+  /** The sheet's id as a .tns brought it (TI's tb:guid), written back as it came. */
+  tiGuid?: string;
   /**
    * A mode the arrows drive until Enter or Esc, as on the handheld: Move
    * Column (to: the gap it goes into), Resize Column Width (from: the width
@@ -381,7 +415,19 @@ export type DataStatsPage = {
 };
 
 /** A Python program in the editor: one file per page, as on the handheld. */
-export type PythonPage = { kind: "python"; id: number; problem?: number; file: string; source: string };
+export type PythonPage = {
+  kind: "python";
+  id: number;
+  problem?: number;
+  file: string;
+  source: string;
+  /**
+   * A .tns's program with editor text never stored (TI's .pyt beside its .py, dirf
+   * -10000000): its name, dirf and a hash of the text as it came. While the text and
+   * name are unchanged, export writes back what the file had, unstored text and all.
+   */
+  tns?: { file: string; dirf: string; hash: string };
+};
 /** The Python Shell: what's been printed and typed, and the line being typed. */
 export type ShellLine = { kind: "in" | "out" | "err"; text: string };
 export type PyShellPage = { kind: "pyshell"; id: number; problem?: number; lines: ShellLine[]; input: string };
@@ -502,6 +548,24 @@ export type CasDocument = {
   problemNames?: Record<string, string>;
   /** Pages sharing one screen (doc ▸ Page Layout), state/layout.ts. */
   groups?: PageGroup[];
+  /**
+   * An opened .tns's entries no page reads (a Notes page's picture, a Python
+   * library's compiled module), base64 by entry name: written back into the
+   * .tns as they came, so the pages kept as TI wrote them still find them.
+   */
+  tnsFiles?: Record<string, string>;
+  /**
+   * An opened .tns's problem parts no page reads, by problem number, written
+   * back as they came: sym, the variables no statement here can carry
+   * (stat.results, a data set's run1.temperature); extra, what the problem
+   * holds besides its variables and pages (a Vernier DataQuest page's data);
+   * attrs, each variable's flags and colour (its entry's f and c) where they
+   * aren't 0, as TI wrote them (a library's LibPriv data, a graphed function's colour);
+   * consts, the arbitrary constants (c5, n1) its variables held as TI's own characters.
+   */
+  tnsProblems?: Record<string, { sym?: string; extra?: string; attrs?: Record<string, [f: number, c: number]>; consts?: string[] }>;
+  /** An opened .tns's Document.xml: its settings Axiom doesn't have (a read-only lock, Graphs & Geometry's) and its rights go back as they came. */
+  tnsDocument?: string;
 };
 
 let nextId = 1;
@@ -593,13 +657,28 @@ export function pageLabel(doc: CasDocument, i: number): string {
   return `${n}.${within}`;
 }
 
-/** A new problem after the active one's last page: one Calculator page, active. */
+/**
+ * A new problem after the active one's last page: one Calculator page, active.
+ * It takes the next number and the problems after it move up one, as the
+ * handheld numbers them (checked on a real CX II CAS: inserted after 1.1, the
+ * old 2.1 becomes 3.1), with everything kept by problem number.
+ */
 export function insertProblem(doc: CasDocument): CasDocument {
   const current = problemOf(doc.pages[doc.active]);
-  const next = Math.max(...doc.pages.map(problemOf)) + 1;
+  const next = current + 1;
   let at = doc.active;
   while (at + 1 < doc.pages.length && problemOf(doc.pages[at + 1]) === current) at++;
-  const pages = doc.pages.slice();
+  const pages = doc.pages.map((p) => (problemOf(p) > current ? { ...p, problem: problemOf(p) + 1 } : p));
   pages.splice(at + 1, 0, newPage("calculator", next));
-  return { ...doc, pages, active: at + 1 };
+  const up = <T>(map: Record<string, T> | undefined) =>
+    map && Object.fromEntries(Object.entries(map).map(([k, v]) => [String(Number(k) > current ? Number(k) + 1 : Number(k)), v]));
+  return {
+    ...doc,
+    pages,
+    active: at + 1,
+    ...(doc.problems ? { problems: up(doc.problems) } : {}),
+    ...(doc.pendingSym ? { pendingSym: up(doc.pendingSym) } : {}),
+    ...(doc.problemNames ? { problemNames: up(doc.problemNames) } : {}),
+    ...(doc.tnsProblems ? { tnsProblems: up(doc.tnsProblems) } : {}),
+  };
 }

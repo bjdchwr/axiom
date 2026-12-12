@@ -5,7 +5,7 @@ import { parse } from "../math/ast";
 import * as E from "../math/editor";
 import { astToRow, chars, rowToLinear } from "../math/tree";
 import type { GraphsPage } from "../state/document";
-import { autoScale, zoomAbout, type AnalyzeKind, type TraceStop } from "./model";
+import { autoScale, isPar, zoomAbout, type AnalyzeKind, type TraceStop } from "./model";
 
 /**
  * The Graphs page's response to a key. Defining a function and finishing an
@@ -57,7 +57,8 @@ export function openEntry(p: GraphsPage, n = nextFree(p)): GraphsPage {
 
 const nextRel = (p: GraphsPage) => Math.max(0, ...(p.relations ?? []).map((r) => r.n)) + 1;
 
-const nextPar = (p: GraphsPage) => Math.max(0, ...(p.parametrics ?? []).map((r) => r.n)) + 1;
+/** The next parametric (or polar) curve's number: the two kinds are numbered apart, x1 and r1, as on the handheld. */
+const nextPar = (p: GraphsPage, polar = false) => Math.max(0, ...(p.parametrics ?? []).filter((r) => !r.polar === !polar).map((r) => r.n)) + 1;
 
 /**
  * Open the parametric entry line on x(n)/y(n): five fields, x(t), y(t),
@@ -65,7 +66,7 @@ const nextPar = (p: GraphsPage) => Math.max(0, ...(p.parametrics ?? []).map((r) 
  * 360 in steps of 7.5 in degrees), as on the handheld.
  */
 export function openParametric(p: GraphsPage, degrees = false, n = nextPar(p)): GraphsPage {
-  const c = (p.parametrics ?? []).find((x) => x.n === n);
+  const c = (p.parametrics ?? []).find((x) => isPar(x, n));
   const num = (v: number) => chars(String(Number(v.toPrecision(6))));
   const rows = c
     ? [c.xRow, c.yRow, num(c.tmin), num(c.tmax), num(c.tstep)]
@@ -76,11 +77,11 @@ export function openParametric(p: GraphsPage, degrees = false, n = nextPar(p)): 
 /**
  * Open the polar entry line on r(n): r(θ), then θmin, θmax and θstep,
  * defaulting to 0 ≤ θ ≤ 6.28 in steps of 0.13 (0 to 360 in steps of 7.5 in
- * degrees), as on the handheld. Polar curves are numbered with the
- * parametric ones.
+ * degrees), as on the handheld. Polar curves are numbered apart from the
+ * parametric ones (r1 beside x1), as on the handheld.
  */
-export function openPolar(p: GraphsPage, degrees = false, n = nextPar(p)): GraphsPage {
-  const c = (p.parametrics ?? []).find((x) => x.n === n && x.polar);
+export function openPolar(p: GraphsPage, degrees = false, n = nextPar(p, true)): GraphsPage {
+  const c = (p.parametrics ?? []).find((x) => isPar(x, n, true));
   const num = (v: number) => chars(String(Number(v.toPrecision(6))));
   const rows = c ? [c.xRow, num(c.tmin), num(c.tmax), num(c.tstep)] : [[], chars("0"), chars(degrees ? "360" : "6.28"), chars(degrees ? "7.5" : "0.13")];
   return { ...p, editing: n, entryKind: "par", parDraft: { field: 0, rows, polar: true }, edit: E.setRow(rows[0]!), tool: null };
@@ -146,7 +147,7 @@ const nextDE = (p: GraphsPage) => Math.max(0, ...(p.des ?? []).map((d) => d.n)) 
 export function deY(p: GraphsPage, n: number): number {
   const own = (p.des ?? []).find((d) => d.n === n);
   if (own) return own.y;
-  const used = new Set([...(p.parametrics ?? []).map((c) => c.n), ...(p.des ?? []).map((d) => d.y)]);
+  const used = new Set([...(p.parametrics ?? []).filter((c) => !c.polar).map((c) => c.n), ...(p.des ?? []).map((d) => d.y)]);
   let y = 1;
   while (used.has(y)) y++;
   return y;
@@ -212,7 +213,7 @@ export function graphKey(
           const c = tool.curve;
           if (!Number.isFinite(c.at)) return done({});
           if (c.kind === "rel") return done({ tool: { ...tool, curve: { ...c, at: c.at + sign * relStep(p) } } });
-          const par = (p.parametrics ?? []).find((q) => q.n === c.n);
+          const par = (p.parametrics ?? []).find((q) => isPar(q, c.n, c.polar));
           if (!par) return done({});
           // The trace moves in steps of its own, not tstep (0.092 on 0 ≤ t ≤ 6.28).
           const at = Math.max(par.tmin, Math.min(par.tmax, c.at + (sign * (par.tmax - par.tmin)) / 68));
@@ -230,12 +231,12 @@ export function graphKey(
         if (tool.kind === "trace") {
           const all = traceTargets(p);
           if (!all.length) return done({});
-          const i = all.findIndex((t) => (tool.curve ? t.kind === tool.curve.kind && t.n === tool.curve.n : t.kind === "fn" && t.n === tool.fn));
+          const i = all.findIndex((t) => (tool.curve ? t.kind === tool.curve.kind && t.n === tool.curve.n && !t.polar === !tool.curve.polar : t.kind === "fn" && t.n === tool.fn));
           const t = all[(i + (key.k === "up" ? all.length - 1 : 1)) % all.length]!;
           if (t.kind === "fn") return done({ tool: { kind: "trace", fn: t.n, x: tool.x } });
-          const par = (p.parametrics ?? []).find((c) => c.n === t.n);
+          const par = (p.parametrics ?? []).find((c) => isPar(c, t.n, t.polar));
           const at = t.kind === "par" && par ? parStart(par) : NaN;
-          return done({ tool: { ...tool, curve: { kind: t.kind, n: t.n, at } } });
+          return done({ tool: { ...tool, curve: { kind: t.kind, n: t.n, at, ...(t.polar ? { polar: true } : {}) } } });
         }
         if (!visible.length) return done({});
         const i = visible.indexOf(tool.fn);
@@ -493,11 +494,11 @@ export function traceMove(tool: { x: number; stops?: TraceStop[]; off?: number }
 const relStep = (p: GraphsPage) => (p.window.xmax - p.window.xmin) / 264;
 
 /** Every graph Graph Trace can be on, in the order ↑ and ↓ move through them. */
-function traceTargets(p: GraphsPage): { kind: "fn" | "rel" | "par"; n: number }[] {
+function traceTargets(p: GraphsPage): { kind: "fn" | "rel" | "par"; n: number; polar?: boolean }[] {
   return [
     ...p.functions.filter((f) => !f.hidden && f.text.trim()).map((f) => ({ kind: "fn" as const, n: f.n })),
     ...(p.relations ?? []).filter((r) => !r.hidden).map((r) => ({ kind: "rel" as const, n: r.n })),
-    ...(p.parametrics ?? []).filter((c) => !c.hidden).map((c) => ({ kind: "par" as const, n: c.n })),
+    ...(p.parametrics ?? []).filter((c) => !c.hidden).map((c) => ({ kind: "par" as const, n: c.n, ...(c.polar ? { polar: true } : {}) })),
   ];
 }
 
@@ -516,9 +517,9 @@ export function startTool(p: GraphsPage, id: string): GraphsPage {
   if (id === "graphTrace" && fn === undefined) {
     const t = traceTargets(p)[0];
     if (!t || t.kind === "fn") return p;
-    const par = (p.parametrics ?? []).find((c) => c.n === t.n);
+    const par = (p.parametrics ?? []).find((c) => isPar(c, t.n, t.polar));
     const at = t.kind === "par" && par ? parStart(par) : NaN;
-    return { ...p, editing: null, tool: { kind: "trace", fn: 1, x, curve: { kind: t.kind, n: t.n, at } } };
+    return { ...p, editing: null, tool: { kind: "trace", fn: 1, x, curve: { kind: t.kind, n: t.n, at, ...(t.polar ? { polar: true } : {}) } } };
   }
   if (fn === undefined) return p;
   const kinds: Record<string, AnalyzeKind> = {

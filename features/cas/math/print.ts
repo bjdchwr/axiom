@@ -67,7 +67,8 @@ export function print(a: Ast, opts: PrintOptions = {}): string {
     case "sym":
       return a.name;
     case "str":
-      return `"${a.v}"`;
+      // A quote in the string is written twice, as the handheld writes it.
+      return `"${a.v.replace(/"/g, '""')}"`;
     case "call":
       if (a.f === "index") return `${p(a.args[0]!)}[${a.args.slice(1).map(p).join(",")}]`;
       return `${a.f}(${a.args.map(p).join(",")})`;

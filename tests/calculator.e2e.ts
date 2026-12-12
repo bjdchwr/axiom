@@ -232,4 +232,27 @@ describe("calculator", () => {
 
     await expect(screen.getByRole("status")).toHaveText("zeros({x-2*y,x-2},x,y). Result: [2,1]");
   });
+
+  test("leaves a library call not yet refreshed as typed, lib\\obj", async ({ app, screen }) => {
+    await openCalculator(app, screen);
+    const calculator = screen.getByRole("application", "CAS calculator");
+
+    for (const k of "vslib\\area(3)") await calculator.press(k);
+    await calculator.press("Enter");
+
+    await expect(screen.getByRole("status")).toHaveText("vslib\\area(3). Result: vslib\\area(3)");
+  });
+
+  test("defines a one-line Define LibPub function and uses it", async ({ app, screen }) => {
+    await openCalculator(app, screen);
+    const calculator = screen.getByRole("application", "CAS calculator");
+
+    for (const k of "Define LibPub sq(x)=x^2") await calculator.press(k);
+    await calculator.press("Enter");
+    await screen.getByRole("status").filter({ hasText: "Result: Done" }).waitFor();
+    for (const k of "sq(3)") await calculator.press(k);
+    await calculator.press("Enter");
+
+    await expect(screen.getByRole("status")).toHaveText("sq(3). Result: 9");
+  });
 });
