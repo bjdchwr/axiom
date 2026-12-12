@@ -32,7 +32,7 @@ import { formatFloat } from "../engine/format";
 import { SliderView } from "./sliders";
 import { decimalsFor, dragShape, grab, shapeAt, shapeOf, shapeText, type Grab, type Shape } from "./manipulate";
 import { dashPattern, NAMED_COLOURS, weightFactor } from "./colours";
-import { autoScale, deName, fmt3, fnName, pageDigits, parNames, placePointLabels, relName, stopAt, type GraphWindow, type Samples, type TraceStop } from "./model";
+import { autoScale, deName, endNumber, fmt3, fnName, pageDigits, parNames, placePointLabels, relName, stopAt, type GraphWindow, type Samples, type TraceStop } from "./model";
 import { graphSaid } from "../a11y";
 import { parseTerms, SEQ_TERMS, seqName, seqTermsCommand } from "./sequence";
 import type { Highlight } from "../screen/highlights";
@@ -72,6 +72,7 @@ export function GraphsApp({
   giac,
   ready,
   onSamples,
+  onPoints,
   onWindow,
   onToolX,
   onTraceStops,
@@ -99,6 +100,8 @@ export function GraphsApp({
   giac: Giac | null;
   ready: boolean;
   onSamples: (s: Samples[]) => void;
+  /** The parametric and polar curves' and scatter plots' points, which Zoom – Fit fits as well. */
+  onPoints?: (pts: [number, number][]) => void;
   /** The mouse moved the window: a drag pans, the wheel zooms. */
   onWindow: (w: GraphWindow) => void;
   /** The mouse moved a trace point or a bound. */
@@ -306,7 +309,7 @@ export function GraphsApp({
         const dx = (x1 - x0 || 1) * 0.1;
         const dy = (y1 - y0 || 1) * 0.1;
         const win = { xmin: x0 - dx, xmax: x1 + dx, ymin: y0 - dy, ymax: y1 + dy };
-        onWindow({ ...win, xscl: autoScale(win.xmin, win.xmax), yscl: autoScale(win.ymin, win.ymax) });
+        onWindow({ ...win, xscl: autoScale(win.xmin, win.xmax), yscl: autoScale(win.ymin, win.ymax, "y") });
       }
     })();
     return () => {
@@ -314,6 +317,13 @@ export function GraphsApp({
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps -- scKey stands for scatters
   }, [giac, ready, scKey]);
+
+  // What Zoom – Fit fits besides the functions: every parametric or polar curve's, sequence's and scatter
+  // plot's points (checked on a real CX II CAS: a sequence's terms widen x to its n range).
+  useEffect(() => {
+    onPoints?.([...pars, ...seqPts, ...scatterPts].flatMap((c) => c.pts.filter(([x, y]) => Number.isFinite(x) && Number.isFinite(y))));
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- onPoints is a fresh arrow each render
+  }, [pars, seqPts, scatterPts]);
 
   // Diff Eqs: the first one's slope field (the axes follow the page's first
   // Diff Eq, as on the handheld) and each one's solution through its (x0, y0).
@@ -504,7 +514,7 @@ export function GraphsApp({
         ymin: y0 - (y0 - cur.ymin) * k,
         ymax: y0 + (cur.ymax - y0) * k,
         xscl: autoScale(x0 - (x0 - cur.xmin) * k, x0 + (cur.xmax - x0) * k),
-        yscl: autoScale(y0 - (y0 - cur.ymin) * k, y0 + (cur.ymax - y0) * k),
+        yscl: autoScale(y0 - (y0 - cur.ymin) * k, y0 + (cur.ymax - y0) * k, "y"),
       });
     };
     el.addEventListener("wheel", wheel, { passive: false });
@@ -1085,6 +1095,8 @@ export function GraphsApp({
             <span aria-hidden className="mr-[2cqw] h-[4cqw] w-[4cqw] shrink-0 border-[0.25cqw] border-casRule" />
             {page.entryKind === "par" && page.parDraft ? (
               <ParametricEntry page={page} onCursor={onCursor} onSelect={onSelect} />
+            ) : page.entryKind === "scatter" && page.parDraft ? (
+              <ScatterEntry page={page} onCursor={onCursor} onSelect={onSelect} />
             ) : page.entryKind === "seq" && page.parDraft ? (
               <SequenceEntry page={page} onCursor={onCursor} onSelect={onSelect} />
             ) : page.entryKind === "de" && page.parDraft ? (
@@ -1280,16 +1292,16 @@ function TraceMark({ x, y, colour, fs }: { x: number; y: number; colour: string;
   );
 }
 
-/** Split-screen table: x from 0 in steps of 1, a column per function. */
+/** Split-screen table: x from 0 in steps of 1 (or as Edit Table Settings set it), a column per function; outlined while it has the keys. */
 function GraphTable({ page, giac, ready }: { page: GraphsPage; giac: Giac | null; ready: boolean }) {
   return (
     <FunctionTable
       fns={graphFunctions(page)}
-      start={0}
-      step={1}
+      start={page.tableStart ?? 0}
+      step={page.tableStep ?? 1}
       giac={giac}
       ready={ready}
-      className="w-1/2 shrink-0 border-l-[0.4cqw] border-casF6"
+      className={cn("w-1/2 shrink-0 border-l-[0.4cqw] border-casF6", page.tableFocus && "outline outline-[0.4cqw] -outline-offset-[0.4cqw] outline-casSelect")}
     />
   );
 }
@@ -1407,6 +1419,12 @@ function niceTicks(lo: number, hi: number, scl: number): number[] {
  * dense to draw, or the number would sit on the other axis with no tick under
  * it. Point labels keep clear of them (placePointLabels).
  */
+/** A window end's number on the axis: its text when it was set as one (Zoom – Trig's 2·π, as the handheld writes it), else endNumber's. */
+function endText(w: GraphsPage["window"], k: "xmin" | "xmax" | "ymin" | "ymax"): string {
+  const t = w.text?.[k];
+  return t && t.v === w[k] ? t.s.replace(/\*/g, "·") : endNumber(w[k]);
+}
+
 function axisNumbers(page: GraphsPage, W: number, H: number) {
   type N = { text: string; x: number; y: number; align: "left" | "right" | "center"; baseline: "top" | "bottom" | "middle" };
   const w = page.window;
@@ -1416,16 +1434,26 @@ function axisNumbers(page: GraphsPage, W: number, H: number) {
   const ax = Math.min(Math.max(py(0), 0), H);
   const ay = Math.min(Math.max(px(0), 0), W);
   const tick = Math.max(2.5, W * 0.008);
+  // An axis pushed to the edge (0 isn't in the window) keeps its numbers on screen: x's go above it
+  // at the bottom, y's to its right at the left, as the handheld writes them.
+  const xb = ax > H - H * 0.07;
+  const yl = ay < W * 0.08;
+  const xy = xb ? ax - tick - 1 : ax + tick + 1;
+  const xBase: N["baseline"] = xb ? "bottom" : "top";
+  const yx = yl ? ay + tick + 2 : ay - tick - 2;
+  const yAlign: N["align"] = yl ? "left" : "right";
   const out: N[] = [];
   if (!page.hideEndValues)
     out.push(
-      { text: trim(w.xmin), x: 2, y: ax + tick + 1, align: "left", baseline: "top" },
-      { text: trim(w.xmax), x: W - 2, y: ax + tick + 1, align: "right", baseline: "top" },
-      { text: trim(w.ymax), x: ay - tick - 2, y: 2, align: "right", baseline: "top" },
-      { text: trim(w.ymin), x: ay - tick - 2, y: H - 2, align: "right", baseline: "bottom" },
+      { text: endText(w, "xmin"), x: 2, y: xy, align: "left", baseline: xBase },
+      { text: endText(w, "xmax"), x: W - 2, y: xy, align: "right", baseline: xBase },
+      { text: endText(w, "ymax"), x: yx, y: 2, align: yAlign, baseline: "top" },
+      // In the bottom-left corner it would sit on XMin's: the handheld leaves it out there.
+      ...(xb && yl ? [] : [{ text: endText(w, "ymin"), x: yx, y: H - 2, align: yAlign, baseline: "bottom" as const }]),
     );
-  if (w.xscl > 0 && w.xscl < w.xmax && niceTicks(w.xmin, w.xmax, w.xscl).length) out.push({ text: trim(w.xscl), x: px(w.xscl), y: ax + tick + 1, align: "center", baseline: "top" });
-  if (w.yscl > 0 && w.yscl < w.ymax && niceTicks(w.ymin, w.ymax, w.yscl).length) out.push({ text: trim(w.yscl), x: ay - tick - 2, y: py(w.yscl), align: "right", baseline: "middle" });
+  // The first tick's number, when that tick is in the window.
+  if (w.xscl > 0 && w.xscl > w.xmin && w.xscl < w.xmax && niceTicks(w.xmin, w.xmax, w.xscl).length) out.push({ text: trim(w.xscl), x: px(w.xscl), y: xy, align: "center", baseline: xBase });
+  if (w.yscl > 0 && w.yscl > w.ymin && w.yscl < w.ymax && niceTicks(w.ymin, w.ymax, w.yscl).length) out.push({ text: trim(w.yscl), x: yx, y: py(w.yscl), align: yAlign, baseline: "middle" });
   return out;
 }
 
@@ -1511,6 +1539,15 @@ function ZoomBoxOverlay({ box, px, py }: { box: NonNullable<GraphsPage["zoomBox"
         />
       )}
       <path d={`M${X - 10} ${Y}H${X + 10}M${X} ${Y - 10}V${Y + 10}`} className="stroke-casInk" strokeWidth={1.5} />
+      {/* Zoom – In/Out ask where to zoom about, as the handheld's tooltip does. */}
+      {box.factor && (
+        <g transform={`translate(${X + 12} ${Y + 8})`}>
+          <rect width={50} height={18} rx={2} className="fill-[#fff8b0] stroke-casRule" />
+          <text x={4} y={13} className="fill-casInk" style={{ font: "12px sans-serif" }}>
+            Center?
+          </text>
+        </g>
+      )}
     </svg>
   );
 }
@@ -1624,6 +1661,32 @@ function SequenceEntry({ page, onCursor, onSelect }: { page: GraphsPage } & Entr
         {field(3)}
         <MathView row={chars("nstep=")} className="ml-[1.4em]" />
         {field(4)}
+      </span>
+    </span>
+  );
+}
+
+/** The scatter plot entry line: s1, then its x and y lists on two lines inside a brace, as the handheld draws it. */
+function ScatterEntry({ page, onCursor, onSelect }: { page: GraphsPage } & EntryHandlers) {
+  const d = page.parDraft!;
+  const field = (i: number) =>
+    i === d.field ? (
+      <MathView row={page.edit.row} cursor={page.edit.cursor} selection={selection(page.edit)} onPick={onCursor} onSelect={onSelect} className={d.fresh && page.edit.row.length ? "bg-casSelectSoft" : undefined} />
+    ) : (
+      <MathView row={d.rows[i]!} />
+    );
+  return (
+    <span className="inline-flex items-center gap-[0.6em]">
+      <span className="font-casui">s{page.editing}</span>
+      <span className="flex flex-col gap-[0.4cqw] border-l-[0.25cqw] border-casInk pl-[0.4em]">
+        <span className="inline-flex items-center">
+          <MathView row={chars("x←")} />
+          {field(0)}
+        </span>
+        <span className="inline-flex items-center">
+          <MathView row={chars("y←")} />
+          {field(1)}
+        </span>
       </span>
     </span>
   );
@@ -2040,7 +2103,9 @@ function draw(
     g.fillText("x", W - 3, ax - tick);
     g.textAlign = "left";
     g.textBaseline = "top";
-    g.fillText("y", ay + tick + 2, 1);
+    // With the y-axis at the left edge its YMax sits right of it, and the y goes after that (9.33 y).
+    const yEnd = ay < W * 0.08 && !page.hideEndValues ? g.measureText(endText(w, "ymax")).width + fs * 0.4 : 0;
+    g.fillText("y", ay + tick + 2 + yEnd, 1);
   }
 
   // Curves, broken at gaps and at jumps across an asymptote.

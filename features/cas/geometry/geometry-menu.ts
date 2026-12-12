@@ -117,15 +117,19 @@ const recentItems = (recent: RecentItem[]) => sub("Recent", recent.length ? rece
 function traceItems(p: GeometryPage): MenuItem[] {
   const none = "there are no graphs in Plane Geometry: View ▸ Graphing first";
   return [
-    sub("Path Plot", [na("Function", none), na("Parametric", none), na("Polar", none), app("Path Setup...", "geoPathSetup")]),
+    // Path Setup is for a path plot already drawn, so the handheld greys it until there is one (checked on a real CX II CAS).
+    sub("Path Plot", [na("Function", none), na("Parametric", none), na("Polar", none), na("Path Setup...", "plot a path first")]),
     geoTraceItem(p),
     p.traced?.length ? app("Erase Geometry Trace", "geoTraceErase") : na("Erase Geometry Trace", "nothing is being traced"),
   ];
 }
 
-/** Geometry Trace for the selected object: ticked while it's traced. */
+/**
+ * Geometry Trace: for the selected object, ticked while it's traced; with nothing selected it's a tool
+ * (click each object to trace), so the handheld never greys it (checked on a real CX II CAS).
+ */
 const geoTraceItem = (p: GeometryPage): MenuItem =>
-  p.sel ? app(tick(p.traced?.includes(p.sel), "Geometry Trace"), "geoTraceSel") : na("Geometry Trace", "select the object to trace first");
+  p.sel ? app(tick(p.traced?.includes(p.sel), "Geometry Trace"), "geoTraceSel") : app(tick(p.mode?.kind === "trace", "Geometry Trace"), "geoMode:trace");
 
 /**
  * ctrl menu on a Geometry page, as the handheld's: one for a selected

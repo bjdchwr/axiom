@@ -9,12 +9,12 @@ import { conditionColour, dashPattern, NAMED_COLOURS, weightFactor } from "../gr
 import { SliderMenu } from "../graphs/graphs-app";
 import { recogniseShape } from "../graphs/mathdraw";
 import { SliderView } from "../graphs/sliders";
-import type { GeoMode, GeometryPage } from "../state/document";
+import type { GeoMode, GeometryPage, GraphsPage } from "../state/document";
 import { click, labelNewPoints, nextId, prompt, redefinable, redefinePoint, remove, resolve, TOOL_NAMES, type GeoObj, type GeoTool, type Pt, type Shape } from "./model";
 import { evalNumber, freeNames } from "./numeric";
 
-/** What a page shows until it's panned or zoomed: 20 cm across, centred on the origin. */
-export const VIEW = { x: 0, y: 0, w: 20 };
+/** A new page's plane: 32 cm across, 1 cm to 10 of the handheld's 320 pixels (a 5 cm circle is 100 pixels across; checked on a real CX II CAS). */
+export const VIEW = { x: 0, y: 0, w: 32 };
 /** One zoom step (the + and − keys, and the menu). */
 const ZOOM = 1.25;
 /** The pointer picks what's within this many pixels. */
@@ -29,7 +29,32 @@ export function zoomed(p: GeometryPage, f: number, about?: Pt): GeometryPage {
   return { ...p, view: { x: c.x - (c.x - v.x) * (w / v.w), y: c.y - (c.y - v.y) * (w / v.w), w } };
 }
 
-/** The grid's spacing for a view w cm across: the smallest 1, 2 or 5 × 10ⁿ cm giving at most 25 squares (1 cm at the standard 20). */
+/**
+ * View ▸ Show Analytic Window: the page as Graphs in its Plane Geometry view, the analytic window showing
+ * Window Settings' range and the entry line open, its construction, texts and sliders kept. From then on
+ * its menu is Graphs', as the handheld's is (checked on a real CX II CAS). g is a new Graphs page.
+ */
+export function withAnalyticWindow(page: GeometryPage, g: GraphsPage): GraphsPage {
+  return {
+    ...g,
+    id: page.id,
+    problem: page.problem,
+    view: "plane",
+    axes: true,
+    grid: page.gsettings?.grid ?? "none",
+    ...(page.window ? { window: page.window, userWindow: page.window } : {}),
+    hideAnalytic: false,
+    geo: { objects: page.objects, tool: null, sel: null, ...(page.traced ? { traced: page.traced } : {}), ...(page.pinned ? { pinned: page.pinned } : {}) },
+    ...(page.texts ? { texts: page.texts } : {}),
+    ...(page.sliders ? { sliders: page.sliders } : {}),
+    ...(page.gsettings ? { gsettings: page.gsettings } : {}),
+    ...(page.pathSeconds ? { pathSeconds: page.pathSeconds } : {}),
+    ...(page.hideScale ? { hideScale: true } : {}),
+    ...(page.hideGuides ? { hideGuides: true } : {}),
+  };
+}
+
+/** The grid's spacing for a view w cm across: the smallest 1, 2 or 5 × 10ⁿ cm giving at most 25 squares (2 cm at the standard 32). */
 export function gridStep(w: number): number {
   for (let n = -2; n < 4; n++) for (const m of [1, 2, 5]) if (m * 10 ** n >= w / 25) return m * 10 ** n;
   return 10000;
@@ -125,6 +150,8 @@ function modePrompt(m: GeoMode): string {
       return m.id ? "Click where the point goes: on a point, an object, or anywhere" : "Select a point to redefine";
     case "conditions":
       return "Select an object";
+    case "trace":
+      return "Select an object to trace";
     case "mathdraw":
       return "Draw a point, a line, a circle, a triangle or a rectangle";
     case "region":
@@ -140,6 +167,7 @@ const MODE_NAMES: Record<GeoMode["kind"], string> = {
   calculate: "Calculate",
   redefine: "Redefine",
   conditions: "Set Conditions",
+  trace: "Geometry Trace",
   mathdraw: "MathDraw",
   region: "Select Region",
   zoombox: "Zoom – Box",
@@ -526,6 +554,11 @@ export function GeometryApp({
             }
             if (mode?.kind === "conditions") {
               if (hit) onConditions?.(hit);
+              return;
+            }
+            if (mode?.kind === "trace") {
+              // Geometry Trace as a tool: each object clicked starts leaving a trace (again stops it), as the handheld's does.
+              if (hit) onChange((p) => ({ ...p, traced: toggled(p.traced, hit) }));
               return;
             }
             if (mode?.kind === "redefine") {

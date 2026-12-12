@@ -2,7 +2,7 @@
 import { describe, expect, it } from "vitest";
 import type { Key } from "../keys";
 import { newPage, type GraphsPage } from "../state/document";
-import { graphKey, openPSurface, PLOT_PARAMS, traceMove } from "./graph-keys";
+import { graphKey, openPSurface, openScatter, PLOT_PARAMS, traceMove } from "./graph-keys";
 import { STANDARD } from "./model";
 
 const graphs = () => newPage("graphs") as GraphsPage;
@@ -54,5 +54,36 @@ describe("Graph Trace stops", () => {
   it("lands on a stop that sits on a step without stopping twice", () => {
     const at = traceMove({ x: -0.3, stops: [{ x: 0, label: "y-intercept" }] }, 1, 0.3);
     expect(at).toEqual({ x: 0, off: undefined });
+  });
+});
+
+describe("Split-screen table", () => {
+  it("takes the keys when Ctrl+T opens it and gives them back when it closes", () => {
+    const open = graphKey(graphs(), { k: "table" }).page;
+    expect(open.tableFocus).toBe(true);
+    expect(graphKey(open, { k: "table" }).page).toMatchObject({ table: false, tableFocus: false });
+  });
+  it("scrolls a step at a time with the arrows while it has the keys, and leaves the graph alone", () => {
+    const open = { ...graphKey(graphs(), { k: "table" }).page, tableStep: 0.5 };
+    const down = graphKey(open, { k: "down" }).page;
+    expect(down.tableStart).toBe(0.5);
+    expect(graphKey(down, { k: "up" }).page.tableStart).toBe(0);
+    expect(graphKey(open, { k: "char", c: "x" }).page).toBe(open);
+    expect(graphKey(open, { k: "esc" }).page.tableFocus).toBe(false);
+  });
+});
+
+describe("Scatter plot entry", () => {
+  it("takes the x list, then the y list, and plots s1 on enter", () => {
+    let p = openScatter(graphs());
+    expect(p).toMatchObject({ editing: 1, entryKind: "scatter" });
+    for (const k of [{ k: "char", c: "a" }, { k: "tab" }, { k: "char", c: "b" }] as Key[]) p = graphKey(p, k).page;
+    const r = graphKey(p, { k: "enter" });
+    expect(r.effect).toEqual({ scatter: { n: 1, texts: ["a", "b"] } });
+    expect(r.page.editing).toBeNull();
+  });
+  it("plots nothing until both lists are named", () => {
+    const p = graphKey(openScatter(graphs()), { k: "char", c: "a" }).page;
+    expect(graphKey(p, { k: "enter" }).effect).toBeNull();
   });
 });

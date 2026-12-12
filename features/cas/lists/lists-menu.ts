@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import { CONFIDENCE_INTERVALS, DISTRIBUTIONS, STAT_CALCULATIONS, STAT_TESTS } from "../menus/calculator-menu";
-import { app, ins, na, off, rule, sub, type Menu, type MenuAction, type MenuItem, type WizardField } from "../menus/types";
+import { app, greyAll, ins, na, off, rule, sub, type Menu, type MenuAction, type MenuItem, type WizardField } from "../menus/types";
 import type { ListsPage } from "../state/document";
+import { shownAt } from "./sheet";
 
 /** Where a dialog's list fields start: the selected column on x, the next one on y. */
 const X_FIELDS = new Set(["X List:", "X1 List:", "List:", "List 1:"]);
@@ -32,7 +33,7 @@ function forListsDialog(d: Dialog, x: string, y: string, result: string): Dialog
   if (TESTS.test(d.build))
     return {
       ...d,
-      fields: [...fields, { label: "1st Result Column:", value: result, required: true }, { label: "Shade P value", check: true, value: "No" }],
+      fields: [...fields, { label: "1st Result Column:", value: result, required: true }, { label: "Shade P Value", check: true, value: "No" }],
       build: `lists:statp:{${fields.length + 1}}:{${fields.length}}:${d.build}`,
     };
   return { ...d, fields: [...fields, { label: "1st Result Column:", value: result, required: true }], build: `lists:stat:{${fields.length}}:${d.build}` };
@@ -53,11 +54,30 @@ export function forLists(item: MenuItem, x: string, y: string, result: string): 
   return { ...item, action: forListsDialog(a, x, y, result) };
 }
 
-/** Sort, on a picked column (Actions ▸ Select ▸ Select Column). */
-const SORT = (info: ListsMenuInfo): MenuItem =>
-  info.picked === "col"
-    ? { label: "Sort", action: { kind: "wizard", title: "Sort", fields: [{ label: "Order:", value: "Ascending", options: ["Ascending", "Descending"] }], build: "lists:sort:{0}" } }
-    : na("Sort", "pick the column first: Actions ▸ Select ▸ Select Column");
+/**
+ * Sort, on a picked column or a block of cells, as the handheld's dialog: the
+ * range (shown, not edited), the column it sorts by and the order (checked on a
+ * real CX II CAS). Greyed on a single cell or a picked row.
+ */
+const SORT = (info: ListsMenuInfo, colName: string): MenuItem => {
+  const b = info.block;
+  if (!b && info.picked !== "col" && (info.row ?? 2) >= 2) return na("Sort", "pick the column first: Actions ▸ Select ▸ Select Column");
+  const at = (i: number) => String.fromCharCode(97 + i);
+  const cols = b ? Array.from({ length: b.right - b.left + 1 }, (_, i) => at(b.left + i)) : [at(info.col ?? 0)];
+  return {
+    label: "Sort",
+    action: {
+      kind: "wizard",
+      title: "Sort",
+      fields: [
+        { label: "Range:", value: b ? `${at(b.left)}${b.top - 1}:${at(b.right)}${b.bottom - 1}` : colName, disabled: true },
+        { label: "Sort By:", value: cols[0]!, options: cols },
+        { label: "Sort:", value: "Ascending", options: ["Ascending", "Descending"] },
+      ],
+      build: "lists:sort:{1}:{2}",
+    },
+  };
+};
 
 /** Resize ▸ for a column, each working on the selected column. */
 const RESIZE_ITEMS = (): MenuItem[] => [
@@ -106,10 +126,22 @@ export type ListsMenuInfo = {
   editing?: boolean;
   /** A whole column or row picked (Actions ▸ Select): Sort works on a picked column. */
   picked?: "row" | "col";
+  /** The selected column is filled by a formula in its ◆ row. */
+  colFormula?: boolean;
   /** The selected column's calculation mode, where Data ▸ set one. */
   colMode?: "auto" | "exact" | "approx";
-  /** The selected column holds nothing: Clear Data is greyed, as on the handheld. */
-  empty?: boolean;
+  /** The selected row: 0 the column's name, 1 its formula row, 2… the cells. */
+  row?: number;
+  /** A block of cells is selected (shift and the arrows): the handheld greys what works on one cell or column. Rows count as the sheet's (2 is the first cell). */
+  block?: { top: number; bottom: number; left: number; right: number };
+  /** The selected column, by index. */
+  col?: number;
+  /** Something has been cut or copied: Paste is greyed until then, as on the handheld. */
+  clip?: boolean;
+  /** The cell being edited holds a formula (it starts with =, or it's the formula row): Range Selection works. */
+  formulaEdit?: boolean;
+  /** The problem's variables, for a cell's Variables ▸ Link To:. */
+  vars?: string[];
 };
 
 /**
@@ -151,12 +183,15 @@ export function listsMenu(x: string, y: string, table?: { start: number; step: n
           ? wiz("Choose...", "Choose", [{ label: "Function:", value: `f${(fn ?? info.fns[0]!).n}`, options: info.fns.map((f) => `f${f.n}`) }], "lists:tablechoose:{0}")
           : na("Choose...", "there are no functions in this problem"),
         fn ? wiz("Edit Expression", "Edit Expression", [{ label: `f${fn.n}(x)=`, value: fn.text }], `lists:tableedit:${fn.n}:{0}`) : na("Edit Expression", "select a function's column first"),
+        // The handheld's Table dialog; Independent and Dependent stay on Auto here (Ask isn't built).
         wiz(
           "Edit Table Settings...",
-          "Function Table Settings",
+          "Table",
           [
             { label: "Table Start:", value: String(table.start) },
             { label: "Table Step:", value: String(table.step) },
+            { label: "Independent:", value: "Auto", options: ["Auto", "Ask"], disabled: true },
+            { label: "Dependent:", value: "Auto", options: ["Auto", "Ask"], disabled: true },
           ],
           "lists:tableset:{0}:{1}",
         ),
@@ -170,7 +205,8 @@ export function listsMenu(x: string, y: string, table?: { start: number; step: n
         "Summary Plot",
         [
           { label: "X List:", value: info.named ?? lists[0]!, options: lists },
-          { label: "Summary List:", value: lists.find((l) => l !== (info.named ?? lists[0])) ?? lists[0]!, options: lists },
+          // Both start on the selected column's list (checked on a real CX II CAS).
+          { label: "Summary List:", value: info.named ?? lists[0]!, options: lists },
           { label: "Display On:", value: "Split Page", options: ["Split Page", "New Page"] },
         ],
         "lists:summary:{0}:{1}:{2}",
@@ -180,70 +216,133 @@ export function listsMenu(x: string, y: string, table?: { start: number; step: n
   // While a cell is edited, the handheld greys what would leave the edit, and Select Formula Range is the one way in.
   const ed = info.editing;
   const notEditing = (item: MenuItem): MenuItem => (ed ? na(item.label, "finish editing the cell first") : item);
+  // On a column's name or formula row, or a picked column, the handheld greys what works on single cells
+  // (checked on a real CX II CAS): there's no cell to insert, fill or put a distribution in.
+  const row = info.row ?? 2;
+  const col = info.picked === "col";
+  // A picked row or a block of cells: only what works on rows (or the block) stays, as on the handheld.
+  const pickedRow = info.picked === "row";
+  const block = Boolean(info.block);
+  const onCells = (item: MenuItem, why: string): MenuItem => (col || row < 2 ? na(item.label, why) : item);
+  const unless = (when: boolean, why: string) => (item: MenuItem): MenuItem => (when ? na(item.label, why) : item);
+  const whole = (when: boolean, why: string, item: MenuItem): MenuItem => (when ? { ...item, items: greyAll(item.items!, why) } : item);
+  const noRowOrBlock = unless(pickedRow || block, pickedRow ? "it works on columns and cells, not a picked row" : "it works on one cell or column, not a block");
+  // Clear Data empties a column: from a picked column or its formula row, even an empty one, and
+  // greyed on its name and its cells (checked on a real CX II CAS).
+  const clear = col || row === 1;
+  // While editing, the commands that would fill a column from a list can't go into the edit.
+  const inEdit = unless(Boolean(ed), "finish editing the cell first");
   return [
     sub("Actions", [
-      notEditing(app("Move Column", "listsMove")),
-      sub("Resize", [...RESIZE_ITEMS(), app("Resize Row Height", "listsRowResize")].map(notEditing)),
-      sub("Select", [
-        notEditing(app("Select Row", "listsPickRow")),
-        notEditing(app("Select Column", "listsPickCol")),
-        ed ? app("Select Formula Range", "listsRange") : na("Select Formula Range", "start editing a formula first"),
-      ]),
-      // One field and no label, as the handheld's: a cell such as b5.
-      { ...wiz("Go To", "Go To", [{ label: "" }], "lists:goto:{0}"), hint: "Ctrl+G" },
-      { ...app("Recalculate", "listsRecalc"), hint: "Ctrl+R" },
-      // Sort takes a picked column, as the handheld's: greyed on a single cell.
-      SORT(info),
-    ]),
-    sub("Insert", [app("Insert Cell", "listsInsertCell"), app("Insert Row", "listsInsertRow"), app("Insert Column", "listsInsertColumn")].map(notEditing)),
-    sub("Data", [
-      wiz(
-        "Generate Sequence",
-        "Sequence",
-        [
-          { label: "Formula: u(n)=", value: "", hint: "n^2" },
-          { label: "Initial Terms:", value: "1" },
-          { label: "Max No. Terms:", value: "10" },
-        ],
-        "lists:seq:{0}:{1}:{2}",
+      noRowOrBlock(notEditing(app("Move Column", "listsMove"))),
+      // Resize Row Height works on a picked row, greyed otherwise as on the handheld; a block resizes nothing.
+      whole(
+        block,
+        "it works on one column or row, not a block",
+        sub(
+          "Resize",
+          [...RESIZE_ITEMS().map(unless(pickedRow, "it works on columns, not a picked row")), pickedRow ? app("Resize Row Height", "listsRowResize") : na("Resize Row Height", "pick a row first: Actions ▸ Select ▸ Select Row")].map(notEditing),
+        ),
       ),
-      // Vernier sensors: there's nothing to capture from in a browser.
-      sub("Data Capture", [off("Automatic"), off("Manual")]),
-      app("Fill", "listsFill"),
-      info.empty ? na("Clear Data", "the column is empty") : app("Clear Data", "listsClearColumn"),
-      sub("Random", [cmd("Number", "rand("), cmd("Integer", "randInt("), cmd("Binomial", "randBin("), cmd("Normal", "randNorm("), cmd("Sample", "randSamp(")]),
-      sub("List Math", [
-        cmd("Minimum", "min("),
-        cmd("Maximum", "max("),
-        cmd("Mean", "mean("),
-        cmd("Median", "median("),
-        cmd("Sum of Elements", "sum("),
-        cmd("Product of Elements", "product("),
-        cmd("Sample Standard Deviation", "stDevSamp("),
-        cmd("Sample Variance", "varSamp("),
-        cmd("Population Standard Deviation", "stDevPop("),
-        cmd("Population Variance", "varPop("),
-      ]),
-      sub("List Operations", [
-        cmd("Cumulative Sum List", "cumulativeSum("),
-        cmd("Difference List", "ΔList("),
-        cmd("Augment", "augment("),
-        // Greyed on the handheld in a spreadsheet: a cell can't hold the matrix it would take.
-        na("Convert Matrix to List", "a cell can't hold a matrix"),
-        cmd("Left", "left("),
-        cmd("Mid", "mid("),
-        cmd("Right", "right("),
-      ]),
-      summaryPlot,
-      quickGraph,
+      col || pickedRow || block
+        ? sub("Select", greyAll([app("Select Row", ""), app("Select Column", ""), app("Select Formula Range", "")], block ? "a block of cells is already selected" : "a whole row or column is already selected"))
+        : sub("Select", [
+            row < 2 ? na("Select Row", "a column's name and formula rows aren't rows of data") : notEditing(app("Select Row", "listsPickRow")),
+            notEditing(app("Select Column", "listsPickCol")),
+            ed ? app("Select Formula Range", "listsRange") : na("Select Formula Range", "start editing a formula first"),
+          ]),
+      // One field and no label, as the handheld's: a cell such as b5. Greyed while a cell is edited.
+      inEdit({ ...wiz("Go To", "Go To", [{ label: "" }], "lists:goto:{0}"), hint: "Ctrl+G" }),
+      { ...app("Recalculate", "listsRecalc"), hint: "Ctrl+R" },
+      // Sort takes a picked column or a block, as the handheld's: greyed on a single cell or a picked row.
+      SORT(info, x),
     ]),
-    sub("Statistics", [
-      // The spreadsheet's list stops at Multiple Linear Regression: Correlation Matrix is the Calculator's alone.
-      sub("Stat Calculations", stats(STAT_CALCULATIONS.filter((i) => i.label !== "Correlation Matrix"))),
-      sub("Distributions", stats(DISTRIBUTIONS)),
-      sub("Confidence Intervals", stats(CONFIDENCE_INTERVALS)),
-      sub("Stat Tests", stats(STAT_TESTS)),
-    ]),
+    whole(
+      block,
+      "select a single cell first",
+      sub(
+        "Insert",
+        [
+          // A column its formula fills has no room for an inserted cell (checked on a real CX II CAS).
+          unless(pickedRow || Boolean(info.colFormula), pickedRow ? "a picked row inserts rows" : "the column's formula fills it")(onCells(app("Insert Cell", "listsInsertCell"), "select a cell first")),
+          onCells(app("Insert Row", "listsInsertRow"), "select a cell first"),
+          unless(pickedRow, "a picked row inserts rows")(app("Insert Column", "listsInsertColumn")),
+        ].map(notEditing),
+      ),
+    ),
+    whole(
+      pickedRow,
+      "it works on columns and cells, not a picked row",
+      sub("Data", [
+        unless(block || Boolean(ed), block ? "it fills a column, not a block" : "finish editing the cell first")(
+          // The handheld's Sequence dialog, defaults and all; it writes seqGen into the formula row.
+          wiz(
+            "Generate Sequence",
+            "Sequence",
+            [
+              { label: "Formula: u(n)=", value: "", hint: "n^2" },
+              { label: "Initial Terms:", value: "" },
+              { label: "n0:", value: "1" },
+              { label: "nMax:", value: "255" },
+              { label: "nStep:", value: "1" },
+              { label: "Ceiling Value:", value: "" },
+            ],
+            "lists:seq:{0}:{1}:{2}:{3}:{4}:{5}",
+          ),
+        ),
+        // Vernier sensors: there's nothing to capture from in a browser.
+        sub("Data Capture", [off("Automatic"), off("Manual")]),
+        onCells(app("Fill", "listsFill"), "select a cell first"),
+        clear ? app("Clear Data", "listsClearColumn") : na("Clear Data", "select the column, or its formula row, first"),
+        whole(block, "select a single cell first", sub("Random", [cmd("Number", "rand("), cmd("Integer", "randInt("), cmd("Binomial", "randBin("), cmd("Normal", "randNorm("), inEdit(cmd("Sample", "randSamp("))])),
+        whole(
+          block,
+          "select a single cell first",
+          sub("List Math", [
+            cmd("Minimum", "min("),
+            cmd("Maximum", "max("),
+            cmd("Mean", "mean("),
+            cmd("Median", "median("),
+            cmd("Sum of Elements", "sum("),
+            cmd("Product of Elements", "product("),
+            cmd("Sample Standard Deviation", "stDevSamp("),
+            cmd("Sample Variance", "varSamp("),
+            cmd("Population Standard Deviation", "stDevPop("),
+            cmd("Population Variance", "varPop("),
+          ]),
+        ),
+        whole(
+          block,
+          "select a single cell first",
+          sub("List Operations", [
+            // A list result can't go into a cell being edited: greyed then, as on the handheld.
+            inEdit(cmd("Cumulative Sum List", "cumulativeSum(")),
+            inEdit(cmd("Difference List", "ΔList(")),
+            inEdit(cmd("Augment", "augment(")),
+            // Greyed on the handheld in a spreadsheet: a cell can't hold the matrix it would take.
+            na("Convert Matrix to List", "a cell can't hold a matrix"),
+            cmd("Left", "left("),
+            cmd("Mid", "mid("),
+            cmd("Right", "right("),
+          ]),
+        ),
+        summaryPlot,
+        quickGraph,
+      ]),
+    ),
+    whole(
+      pickedRow || block,
+      pickedRow ? "it works on columns and cells, not a picked row" : "select a single cell first",
+      sub("Statistics", [
+        // The spreadsheet's list stops at Multiple Linear Regression: Correlation Matrix is the Calculator's alone.
+        // While a cell is edited only Distributions can go into it; the procedures fill columns.
+        whole(Boolean(ed), "finish editing the cell first", sub("Stat Calculations", stats(STAT_CALCULATIONS.filter((i) => i.label !== "Correlation Matrix")))),
+        // A distribution goes into a cell or the formula row: greyed on a column's name or a picked column.
+        sub("Distributions", col || row === 0 ? greyAll(stats(DISTRIBUTIONS), "select a cell or the formula row first") : stats(DISTRIBUTIONS)),
+        whole(Boolean(ed), "finish editing the cell first", sub("Confidence Intervals", stats(CONFIDENCE_INTERVALS))),
+        whole(Boolean(ed), "finish editing the cell first", sub("Stat Tests", stats(STAT_TESTS))),
+      ]),
+    ),
     sub("Table", [{ ...app("Switch to Table", "listsTable"), hint: "Ctrl+T" }]),
   ];
 }
@@ -254,18 +353,46 @@ export function listsMenu(x: string, y: string, table?: { start: number; step: n
  * and Delete Column live here, as on the handheld.
  */
 export function listsContextMenu(p: ListsPage, info: ListsMenuInfo = {}): Menu {
-  const clip = [app("Cut", "listsCut"), app("Copy", "listsCopy"), app("Paste", "listsPaste")];
+  // Paste is greyed until something's been cut or copied, as on the handheld (checked on a real CX II CAS).
+  const paste = info.clip ? app("Paste", "listsPaste") : na("Paste", "cut or copy something first");
+  const clip = [app("Cut", "listsCut"), app("Copy", "listsCopy"), paste];
   const menu = listsMenu("", "", undefined, "=", "", info);
   const data = menu[2]!.items!;
+  // Sort's Range names the column by its letter (a[]), as the menu's dialogs do.
+  const colName = `${String.fromCharCode(97 + p.sel.col)}[]`;
+  // A cell being edited: the edit's own clipboard, its variables and palettes, and Range Selection
+  // for a formula (checked on a real CX II CAS).
+  if (p.edit) {
+    const selected = p.edit.anchor !== undefined && p.edit.anchor !== p.edit.cursor.index;
+    const why = "select part of the entry first";
+    const vars = info.vars ?? [];
+    return [
+      selected ? app("Cut", "editCut") : na("Cut", why),
+      selected ? app("Copy", "editCopy") : na("Copy", why),
+      app("Paste", "editPaste"),
+      selected ? app("Delete", "editDelete") : na("Delete", why),
+      rule(sub("Select Variable", vars.length ? vars.map((v) => app(v, `varpick:${v}`)) : [na("(no variables)", "the problem has no variables yet")])),
+      app("Symbols...", "openSymbols"),
+      app("Math Templates...", "openTemplates"),
+      rule(info.formulaEdit ? app("Range Selection", "listsRange") : na("Range Selection", "start the entry with = first")),
+    ];
+  }
+  // A block of cells: what works on all of them at once.
+  if (p.block)
+    return [...clip, rule(app("Fill", "listsFill")), app("Delete Cells", "listsDeleteCells"), SORT(info, colName), COLOR];
+  // An empty picked column has nothing to cut or copy, as on the handheld.
+  const colEmpty = !p.cols[p.sel.col] || (!p.cols[p.sel.col]!.formula && p.cols[p.sel.col]!.cells.every((c) => c === ""));
   if (p.pick === "col")
     return [
-      ...clip,
+      colEmpty ? na("Cut", "the column is empty") : clip[0]!,
+      colEmpty ? na("Copy", "the column is empty") : clip[1]!,
+      paste,
       rule(app("Insert Column", "listsInsertColumn")),
       app("Delete Column", "listsDeleteColumn"),
       app("Move Column", "listsMove"),
       sub("Resize", RESIZE_ITEMS()),
       sub("Data", [
-        SORT({ ...info, picked: "col" }),
+        SORT({ ...info, picked: "col" }, colName),
         app("Clear Data", "listsClearColumn"),
         // A column's own calculation mode for its formulas; Restore goes back to the document's.
         app("Auto", "listsColMode:auto"),
@@ -278,36 +405,101 @@ export function listsContextMenu(p: ListsPage, info: ListsMenuInfo = {}): Menu {
       COLOR,
     ];
   if (p.pick === "row") return [...clip, rule(app("Resize Row", "listsRowResize")), app("Insert Row", "listsInsertRow"), app("Delete Row", "listsDeleteRow"), COLOR];
-  // A column's name: its list as a variable — stored under a name, or linked to a list the problem has.
-  if (p.sel.row === 0) {
-    const name = p.cols[p.sel.col]?.name;
-    const others = (info.lists ?? []).filter((l) => l !== name);
+  // A column's list as a variable — stored under a name, or linked to a list the problem has —
+  // from its name or its formula row. A named column is linked to its list, so Unlink works;
+  // Link To: is greyed while the problem has no list (checked on a real CX II CAS).
+  const name = p.cols[p.sel.col]?.name;
+  const lists = info.lists ?? [];
+  const columnVariables = sub("Variables", [
+    { label: "Store Var", action: { kind: "wizard", title: "Store Variable", fields: [{ label: "Variable:", value: name ?? "" }], build: "lists:name:{0}" } },
+    name ? app("Unlink", "listsUnlink") : na("Unlink", "the column isn't linked to a variable"),
+    sub("Link To:", lists.length ? lists.map((l) => app(l, `listsLink:${l}`)) : [na("(no lists)", "the problem has no lists")]),
+  ]);
+  if (p.sel.row === 0)
     return [
-      na("Cut", "a column's name is cut by editing it"),
-      app("Paste", "listsPaste"),
-      rule(
-        sub("Variables", [
-          { label: "Store Var", action: { kind: "wizard", title: "Store Variable", fields: [{ label: "Variable:", value: name ?? "" }], build: "lists:name:{0}" } },
-          na("Unlink", "the column isn't linked to a variable"),
-          sub("Link To:", others.length ? others.map((l) => app(l, `listsLink:${l}`)) : [na("(no lists)", "the problem has no other lists")]),
-        ]),
-      ),
+      // A name can be cut (the column keeps its values); an empty one has nothing to cut.
+      name ? app("Cut", "listsCut") : na("Cut", "the column has no name"),
+      paste,
+      rule(columnVariables),
+      rule(sub("Resize", RESIZE_ITEMS())),
+      data[7]!,
+      data[8]!,
+      COLOR,
+    ];
+  // The formula (◆) row: its formula can be cut or copied once it has one, and the
+  // palettes, Generate Sequence and Clear Data work on the column (checked on a real CX II CAS).
+  if (p.sel.row === 1) {
+    const has = Boolean(p.cols[p.sel.col]?.formula);
+    return [
+      has ? app("Cut", "listsCut") : na("Cut", "the formula row is empty"),
+      has ? app("Copy", "listsCopy") : na("Copy", "the formula row is empty"),
+      paste,
+      rule(columnVariables),
+      app("Symbols...", "openSymbols"),
+      app("Math Templates...", "openTemplates"),
+      data[0]!,
+      data[1]!,
+      app("Clear Data", "listsClearColumn"),
       rule(sub("Resize", RESIZE_ITEMS())),
       data[7]!,
       data[8]!,
       COLOR,
     ];
   }
+  // An empty cell has nothing to cut or copy, as on the handheld.
+  const filled = shownAt(p, p.sel.row, p.sel.col) !== "";
+  const vars = info.vars ?? [];
   return [
-    ...clip,
-    rule(app("Insert Cell", "listsInsertCell")),
+    filled ? clip[0]! : na("Cut", "the cell is empty"),
+    filled ? clip[1]! : na("Copy", "the cell is empty"),
+    paste,
+    // A column its formula fills has no room for an inserted cell (checked on a real CX II CAS).
+    rule(p.cols[p.sel.col]?.formula ? na("Insert Cell", "the column's formula fills it") : app("Insert Cell", "listsInsertCell")),
     app("Delete Cell", "listsDeleteCell"),
     app("Fill", "listsFill"),
-    // Variables ▸ links a cell to a variable on the handheld; greyed there too until one's chosen.
-    rule(off("Variables")),
-    sub("Resize", [...RESIZE_ITEMS(), app("Resize Row Height", "listsRowResize")]),
+    // A cell's Variables: Store Var (not built here: the cell would have to define the variable),
+    // and Link To: the problem's variables, greyed while it has none. A cell of a named column
+    // belongs to its list, so all of it is greyed there (checked on a real CX II CAS).
+    rule(
+      sub(
+        "Variables",
+        name
+          ? greyAll([off("Store Var"), off("Unlink"), sub("Link To:", [off("(no variables)")])], "the cell belongs to the column's list")
+          : [
+              off("Store Var"),
+              na("Unlink", "the cell isn't linked to a variable"),
+              sub("Link To:", vars.length ? vars.map((v) => app(v, `listsCellLink:${v}`)) : [na("(no variables)", "the problem has no variables yet")]),
+            ],
+      ),
+    ),
+    sub("Resize", RESIZE_ITEMS()),
     data[7]!,
     data[8]!,
     COLOR,
+  ];
+}
+
+/**
+ * ctrl menu on the function table (Table ▸ Switch to Table), as the handheld's:
+ * Copy, then what works on the selected function's column, greyed while the
+ * column has no function (checked on a real CX II CAS).
+ */
+export function listsTableContextMenu(info: ListsMenuInfo = {}): Menu {
+  const fn = info.tableFn;
+  const why = "select a function's column first";
+  return [
+    // Copying a value out of the table isn't built yet.
+    off("Copy"),
+    fn ? app("Delete Column", "listsTableDelete") : na("Delete Column", why),
+    info.fns?.length
+      ? { label: "Choose...", action: { kind: "wizard", title: "Choose", fields: [{ label: "Function:", value: `f${(fn ?? info.fns[0]!).n}`, options: info.fns.map((f) => `f${f.n}`) }], build: "lists:tablechoose:{0}" } }
+      : na("Choose...", "there are no functions in this problem"),
+    fn ? { label: "Edit Expression", action: { kind: "wizard", title: "Edit Expression", fields: [{ label: `f${fn.n}(x)=`, value: fn.text }], build: `lists:tableedit:${fn.n}:{0}` } } : na("Edit Expression", why),
+    sub(
+      "Resize",
+      fn
+        ? [app("Resize Column Width", "listsTableResize"), app("Maximize Column Width", "listsTableMax"), app("Minimize Column Width", "listsTableMin"), app("Auto-size", "listsTableAuto")]
+        : ["Resize Column Width", "Maximize Column Width", "Minimize Column Width", "Auto-size"].map((l) => na(l, why)),
+    ),
   ];
 }

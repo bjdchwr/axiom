@@ -532,6 +532,14 @@ export function deleteCell(p: ListsPage): ListsPage {
   if (at < 0 || !c || c.formula) return p;
   return { ...p, cols: p.cols.map((col, i) => (i === p.sel.col ? { ...col, cells: col.cells.filter((_, j) => j !== at), values: undefined } : col)) };
 }
+/** Delete Cells on a block: each of its columns loses the block's rows, the cells below moving up, as on the handheld. */
+export function deleteBlock(p: ListsPage): ListsPage {
+  if (!p.block) return deleteCell(p);
+  const r0 = Math.min(p.sel.row, p.block.row) - 2, r1 = Math.max(p.sel.row, p.block.row) - 2;
+  const c0 = Math.min(p.sel.col, p.block.col), c1 = Math.max(p.sel.col, p.block.col);
+  const { block: _, ...rest } = p;
+  return { ...rest, sel: { row: r0 + 2, col: c0 }, cols: p.cols.map((col, i) => (i < c0 || i > c1 || col.formula ? col : { ...col, cells: col.cells.filter((_, j) => j < r0 || j > r1), values: undefined })) };
+}
 export function deleteRow(p: ListsPage): ListsPage {
   const at = p.sel.row - 2;
   if (at < 0) return p;
@@ -560,6 +568,26 @@ export function sortColumn(p: ListsPage, desc: boolean): ListsPage {
       return { ...c, cells: nums, values: undefined };
     }),
   };
+}
+/**
+ * Actions ▸ Sort on a block of cells: its rows reordered by the values in the
+ * `by` column (an index into the sheet), the other columns of the block moving
+ * with them, as the handheld's Sort By does. Cells outside the block stay put.
+ */
+export function sortBlock(p: ListsPage, by: number, desc: boolean): ListsPage {
+  if (!p.block) return sortColumn(p, desc);
+  const r0 = Math.min(p.sel.row, p.block.row), r1 = Math.max(p.sel.row, p.block.row);
+  const c0 = Math.min(p.sel.col, p.block.col), c1 = Math.max(p.sel.col, p.block.col);
+  const key = (s: string) => Number(s.replace("−", "-"));
+  const rows = Array.from({ length: r1 - r0 + 1 }, (_, i) => Array.from({ length: c1 - c0 + 1 }, (_, j) => rawAt(p, r0 + i, c0 + j)));
+  const k = Math.max(0, Math.min(c1 - c0, by - c0));
+  rows.sort((a, b) => {
+    const x = a[k]!, y = b[k]!;
+    // Empty cells go last whichever way it sorts.
+    if (x === "" || y === "") return x === y ? 0 : x === "" ? 1 : -1;
+    return (Number.isFinite(key(x)) && Number.isFinite(key(y)) ? key(x) - key(y) : x.localeCompare(y)) * (desc ? -1 : 1);
+  });
+  return rows.reduce((q, cells, i) => cells.reduce((qq, text, j) => setRaw(qq, r0 + i, c0 + j, text), q), p);
 }
 export function setColumnFormula(p: ListsPage, formula: string): ListsPage {
   return setRaw(p, 1, p.sel.col, formula);

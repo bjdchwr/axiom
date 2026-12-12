@@ -81,9 +81,16 @@ export function financeKeyPress(s: FinanceState, key: Key): FinanceResult {
       return { state: null };
     case "tab":
     case "down":
-      return { state: { ...s, focus: (s.focus + 1) % n, fresh: true } };
-    case "up":
-      return { state: { ...s, focus: (s.focus - 1 + n) % n, fresh: true } };
+    case "up": {
+      // PpY and CpY are spinners: ▲ and ▼ count them up and down, never below 1, and only tab moves on
+      // (checked on a real CX II CAS).
+      if ((field.key === "ppy" || field.key === "cpy") && key.k !== "tab") {
+        const now = Math.floor(Number((s.values[s.focus] ?? "1").replace("−", "-")));
+        const next = Math.max(1, (Number.isFinite(now) ? now : 1) + (key.k === "up" ? 1 : -1));
+        return { state: { ...set(String(next)).state!, fresh: true } };
+      }
+      return { state: { ...s, focus: (s.focus + (key.k === "up" ? n - 1 : 1)) % n, fresh: true } };
+    }
     case "right":
       // ► opens PmtAt's list, as on the handheld.
       if (field.key === "at") return { state: { ...s, list: openList(AT, PMT_AT, s.values[AT] ?? "") } };
@@ -201,7 +208,9 @@ export function FinanceSolver({
                 <span className="flex h-full w-[5cqw] shrink-0 items-center justify-center border-l-[0.25cqw] border-casInk">
                   {spinner ? (
                     <svg aria-hidden viewBox="0 0 6 10" className="h-[2cqw]">
-                      <path d="M3 0.5 L5.5 4 L0.5 4 Z M3 9.5 L5.5 6 L0.5 6 Z" fill="currentColor" />
+                      <path d="M3 0.5 L5.5 4 L0.5 4 Z" fill="currentColor" />
+                      {/* ▼ is greyed at 1, the least it goes to. */}
+                      <path d="M3 9.5 L5.5 6 L0.5 6 Z" fill="currentColor" opacity={Number(state.values[i]) <= 1 ? 0.3 : 1} />
                     </svg>
                   ) : (
                     <DropArrow open={at && Boolean(state.list)} />

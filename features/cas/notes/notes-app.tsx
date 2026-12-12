@@ -32,12 +32,14 @@ export type NotesApi = {
   /** Format text…'s panel is open: Esc closes it rather than leaving the page. */
   panelOpen(): boolean;
   /** Where the caret is, for the ctrl menu: in a maths box (and what it holds), and whether text is selected. */
-  context(): { inBox: boolean; selection: boolean; warning: boolean; inactive: boolean };
+  context(): { inBox: boolean; selection: boolean; warning: boolean; inactive: boolean; error: boolean; selected: string };
   /** The assistant's pointing: the caret into maths box `box` (from 1), or `text` selected; an error, or null. */
   select(where: { box?: number; text?: string }): string | null;
   /** The current maths box's attributes, for the Math Box Attributes dialog (null outside a box). */
   attrs(): NotesMath | null;
   setAttrs(a: { hideIn: boolean; hideOut: boolean }): void;
+  /** Edit ▸ Cut or Copy (and the ctrl menu's): the selected text to the clipboard, taken out of the page for a cut. */
+  clip(op: "cut" | "copy"): void;
 };
 
 type Evaluate = (text: string, approx: boolean) => Promise<{ ok: boolean; text: string; warn?: string }>;
@@ -346,9 +348,9 @@ export function NotesApp({
     emit();
   };
 
-  const move = (dir: "backward" | "forward", by: "character" | "line" | "lineboundary") => {
+  const move = (dir: "backward" | "forward", by: "character" | "line" | "lineboundary", how: "move" | "extend" = "move") => {
     restore();
-    document.getSelection()?.modify("move", dir, by);
+    document.getSelection()?.modify(how, dir, by);
   };
 
   /** Into the current maths box (or a new one), with the caret in the first empty slot: d(▮,x). */
@@ -361,6 +363,13 @@ export function NotesApp({
   };
 
   apiRef.current = {
+    clip(op) {
+      restore();
+      const text = document.getSelection()?.toString() ?? "";
+      if (!text) return;
+      void navigator.clipboard?.writeText(text).catch(() => undefined);
+      if (op === "cut") exec("delete");
+    },
     key(k) {
       if (panel) return panelKey(k);
       switch (k.k) {
@@ -385,6 +394,11 @@ export function NotesApp({
           return move("backward", "character");
         case "right":
           return move("forward", "character");
+        // shift+arrows select, as on the handheld (ctrl menu's Cut, Copy and Convert to Math Box act on it).
+        case "selectLeft":
+          return move("backward", "character", "extend");
+        case "selectRight":
+          return move("forward", "character", "extend");
         case "up":
           return move("backward", "line");
         case "down":
@@ -418,6 +432,9 @@ export function NotesApp({
         }
         case "math":
           return insertHtml(mathBoxHtml({ math: "" }, true));
+        case "convert":
+          // ctrl menu ▸ Convert to Math Box: the selected text becomes a maths box's input, as on the handheld.
+          return insertHtml(mathBoxHtml({ math: (range.current?.toString() ?? "").replace(/​/g, "").trim() }, true));
         case "chem":
           return insertHtml(chemBoxHtml("", true));
         case "comment":
@@ -559,7 +576,9 @@ export function NotesApp({
       const n = r?.startContainer;
       const at = n instanceof HTMLElement ? n : n?.parentElement;
       const box = at?.closest<HTMLElement>("[data-math]") ?? null;
-      return { inBox: Boolean(box), selection: Boolean(r && !r.collapsed), warning: Boolean(box?.dataset.warn), inactive: box?.dataset.inactive !== undefined };
+      const error = box?.querySelector<HTMLElement>("[data-out]")?.dataset.error !== undefined;
+      const selected = r && !r.collapsed ? r.toString().replace(/​/g, "") : "";
+      return { inBox: Boolean(box), selection: Boolean(r && !r.collapsed), warning: Boolean(box?.dataset.warn), inactive: box?.dataset.inactive !== undefined, error: Boolean(box) && error, selected };
     },
     removeSlider(name) {
       const hole = el.current?.querySelector<HTMLElement>(`[data-slider="${CSS.escape(name)}"]`);
@@ -576,6 +595,7 @@ export function NotesApp({
         math: box.querySelector("[data-in]")?.textContent ?? "",
         hideIn: box.dataset.hideIn !== undefined,
         hideOut: box.dataset.hideOut !== undefined,
+        inactive: box.dataset.inactive !== undefined,
       };
     },
     setAttrs({ hideIn, hideOut }) {

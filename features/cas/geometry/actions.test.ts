@@ -14,9 +14,10 @@ describe("Calculate and conditions", () => {
     expect(evalNumber("sin(30)", {})).toBeCloseTo(0.5);
     expect(evalNumber("x+1", {})).toBeNaN();
   });
-  it("writes values to Float 3, as the handheld's 14.8 cm", () => {
-    expect(geoFormat(14.8324)).toBe("14.8");
-    expect(geoFormat(30.66)).toBe("30.7");
+  it("writes values to Float 4 unless the settings say otherwise, as the handheld's 31.42 cm", () => {
+    expect(geoFormat(31.41593)).toBe("31.42");
+    expect(geoFormat(14.8324, "Float 3")).toBe("14.8");
+    expect(geoFormat(30.66, "Float 3")).toBe("30.7");
     expect(geoFormat(15)).toBe("15");
     expect(geoFormat(-0.12345, "Float 2")).toBe("−0.12");
   });

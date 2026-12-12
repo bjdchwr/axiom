@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 VCE Hub. Part of the /cas calculator: https://github.com/vcehub/cas
+import { parse, type Ast } from "../math/ast";
 import { CARET as C } from "../math/editor";
 import { app, ins, MATRIX_WIZARD, na, off, rule, sub, tpl, wiz, type Menu, type MenuAction, type MenuItem, type WizardField } from "./types";
 
@@ -332,24 +333,27 @@ export const calculatorMenu: Menu = [
     ins("Complete the Square", "completeSquare("),
     ins("Numerical Solve", "nSolve("),
     sub("Solve System of Equations", [
-      wiz(
-        "Solve System of Equations...",
-        "Solve System of Equations",
-        [
+      // Checked on a real CX II CAS: both dialogs say how to write the variables under the fields.
+      item("Solve System of Equations...", {
+        kind: "wizard",
+        title: "Solve a System of Equations",
+        fields: [
           { label: "Number of equations:", value: "2" },
           { label: "Variables:", value: "x,y" },
         ],
-        "system:{0}:{1}",
-      ),
-      wiz(
-        "Solve System of Linear Equations...",
-        "Solve a System of Linear Equations",
-        [
+        foot: "Enter variable names separated by commas",
+        build: "system:{0}:{1}",
+      }),
+      item("Solve System of Linear Equations...", {
+        kind: "wizard",
+        title: "Solve a System of Linear Equations",
+        fields: [
           { label: "Number of equations:", value: "2" },
           { label: "Variables:", value: "x,y" },
         ],
-        "linsystem:{0}:{1}",
-      ),
+        foot: "Enter variable names separated by commas",
+        build: "linsystem:{0}:{1}",
+      }),
     ]),
     sub("Polynomial Tools", [
       wiz(
@@ -594,27 +598,140 @@ export const calculatorMenu: Menu = [
   ]),
 ];
 
+/** What the Calculator's ctrl menu depends on. */
+export type CalculatorContext = {
+  /** The caret is on the entry line (no history entry selected). */
+  entry: boolean;
+  /** Part of the entry line is selected. */
+  selection: boolean;
+  /** The selected history entry came with a warning. */
+  warning: boolean;
+  variables: string[];
+  /** The page has history: Clear History is greyed on an empty page. */
+  history?: boolean;
+  /** Something has been cut or copied: Paste is greyed until then. */
+  clip?: boolean;
+  /** The selected entry's answer (not its input), and Math Actions' items for it. */
+  answer?: MenuItem[] | null;
+};
+
 /**
  * ctrl menu on a Calculator page, as the handheld's: on the entry line,
  * editing and inserting; on a history entry (selected with ▲), its
- * warning, copying and deleting.
+ * warning, copying and deleting, led by Math Actions on an answer.
+ * Checked on a real CX II CAS: Clear History is greyed with no history,
+ * Paste until something's been cut or copied, and Cut, Copy and Delete
+ * until part of the line is selected.
  */
-export function calculatorContextMenu(s: { entry: boolean; selection: boolean; warning: boolean; variables: string[] }): Menu {
+export function calculatorContextMenu(s: CalculatorContext): Menu {
+  const history = s.history ?? true;
   if (!s.entry)
     return [
+      ...(s.answer ? [sub("Math Actions", s.answer.length ? s.answer : [na("Try to Factor ...", "this answer has no Math Actions")])] : []),
       s.warning ? app("Show Warning Info...", "calcShowWarning") : na("Show Warning Info...", "this entry has no warning"),
       app("Clear History", "clearHistory"),
       rule(app("Copy", "editCopy")),
       app("Delete", "calcDeleteEntry"),
     ];
   return [
-    app("Clear History", "clearHistory"),
+    history ? app("Clear History", "clearHistory") : na("Clear History", "there's no history to clear"),
     rule(s.selection ? app("Cut", "editCut") : na("Cut", "nothing is selected")),
     s.selection ? app("Copy", "editCopy") : na("Copy", "nothing is selected"),
-    app("Paste", "editPaste"),
+    (s.clip ?? true) ? app("Paste", "editPaste") : na("Paste", "cut or copy something first"),
     s.selection ? app("Delete", "editDelete") : na("Delete", "nothing is selected"),
-    sub("Select Variable", s.variables.length ? s.variables.map((v) => app(v, `varpick:${v}`)) : [na("(no variables)", "the problem has no variables yet")]),
+    selectVariable(s.variables),
     app("Symbols...", "openSymbols"),
     app("Math Templates...", "openTemplates"),
   ];
+}
+
+/**
+ * ctrl menu ▸ Select Variable: the problem's variables. With none it still
+ * opens, drawn enabled, onto a greyed <none>, as checked on a real CX II CAS.
+ */
+export function selectVariable(variables: string[]): MenuItem {
+  return { ...sub("Select Variable", variables.length ? variables.map((v) => app(v, `varpick:${v}`)) : [na("<none>", "the problem has no variables yet")]), live: true };
+}
+
+/** Constants an answer can hold that aren't variables to act on. */
+const CONSTANTS = new Set(["π", "ℯ", "𝑖", "∞", "e", "i"]);
+
+/** Each variable's highest power in a polynomial, or null when the expression isn't one. */
+function powers(a: Ast, out: Map<string, number>): boolean {
+  switch (a.k) {
+    case "num":
+      return true;
+    case "sym":
+      if (!CONSTANTS.has(a.name)) out.set(a.name, Math.max(out.get(a.name) ?? 0, 1));
+      return true;
+    case "neg":
+      return powers(a.a, out);
+    case "bin": {
+      if (a.op === "+" || a.op === "-") return powers(a.a, out) && powers(a.b, out);
+      if (a.op === "*") {
+        const l = new Map<string, number>(), r = new Map<string, number>();
+        if (!powers(a.a, l) || !powers(a.b, r)) return false;
+        for (const [v, n] of l) out.set(v, Math.max(out.get(v) ?? 0, n + (r.get(v) ?? 0)));
+        for (const [v, n] of r) out.set(v, Math.max(out.get(v) ?? 0, n + (l.get(v) ?? 0)));
+        return true;
+      }
+      if (a.op === "/" && a.b.k === "num") return powers(a.a, out);
+      if (a.op === "^" && a.b.k === "num" && /^\d+$/.test(a.b.v)) {
+        const inner = new Map<string, number>();
+        if (!powers(a.a, inner)) return false;
+        for (const [v, n] of inner) out.set(v, Math.max(out.get(v) ?? 0, n * Number(a.b.v)));
+        return true;
+      }
+      return false;
+    }
+    default:
+      return false;
+  }
+}
+
+/** Whether an answer names a variable anywhere (inside a function too). */
+function hasVariable(a: Ast): boolean {
+  switch (a.k) {
+    case "sym":
+      return !CONSTANTS.has(a.name);
+    case "call":
+      return a.args.some(hasVariable);
+    case "bin":
+      return hasVariable(a.a) || hasVariable(a.b);
+    case "neg":
+    case "not":
+    case "post":
+      return hasVariable(a.a);
+    default:
+      return false;
+  }
+}
+
+/**
+ * ctrl menu ▸ Math Actions on a selected answer: what the handheld offers
+ * to do next with it, or null where it offers nothing. Checked on a real
+ * CX II CAS: an integer (5) offers Try to Factor; a quadratic in one
+ * variable Try to Factor, Complete the Square, Find Roots of Polynomial and
+ * Find Zeros; a linear expression in two (x+y) only Find Zeros; a decimal
+ * (1.5) and a list ({1,2}) nothing. Complete the Square, which the
+ * handheld types straight into the entry line, is built; the rest ask
+ * their own questions first and are greyed until they're built.
+ */
+export function mathActions(answer: string): MenuItem[] | null {
+  let a: Ast;
+  try {
+    a = parse(answer);
+  } catch {
+    return null;
+  }
+  const bare = a.k === "neg" ? a.a : a;
+  if (bare.k === "num") return /^\d+$/.test(bare.v) ? [off("Try to Factor ...")] : null;
+  if (!hasVariable(a) || a.k === "list" || a.k === "mat" || (a.k === "bin" && !["+", "-", "*", "/", "^"].includes(a.op))) return null;
+  const deg = new Map<string, number>();
+  const poly = powers(a, deg);
+  const [only] = [...deg.keys()];
+  if (poly && deg.size === 1 && only && deg.get(only) === 2)
+    return [off("Try to Factor ..."), ins("Complete the Square ...", `completeSquare(${answer},${only})`), off("Find Roots of Polynomial ..."), off("Find Zeros ...")];
+  // Other expressions: only seen for a linear one; a guess for the rest.
+  return [{ ...off("Find Zeros ..."), unverified: !(poly && [...deg.values()].every((n) => n === 1)) }];
 }

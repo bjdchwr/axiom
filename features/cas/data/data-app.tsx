@@ -18,6 +18,7 @@ import {
   CAT_PLOTS,
   categoryCounts,
   categoryWindow,
+  columnOrder,
   dotStacks,
   edgeBars,
   effectivePlot,
@@ -32,9 +33,15 @@ import {
   normalScores,
   ONE_VAR,
   parseValues,
+  paleOf,
   pieSlices,
+  replacedAxis,
   POINT_PLOTS,
   residuals,
+  residualSource,
+  equationLabel,
+  labelNumber,
+  splitCounts,
   splitGroups,
   swapWindow,
   ticks,
@@ -68,6 +75,25 @@ const FN = "#d6271c";
 const SELECTED = "#e0832a";
 /** A selected point's or bar's fill, under its heavy black edge, as the handheld marks a selection. */
 const PALE = "#d3e6fb";
+
+/** A small seeded random number generator (mulberry32): the same places for the same seed. */
+function seeded(seed: number): () => number {
+  let a = seed >>> 0;
+  return () => {
+    a = (a + 0x6d2b79f5) >>> 0;
+    let t = a;
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+/** The handheld's blue for a chart's dots, bars and slices, and the caption's dots (checked on a real CX II CAS). */
+const CHART_BLUE = "#1892ff";
+/**
+ * Each category's colour, in the order the categories first appear, for a dot, bar or pie chart and a plot split by
+ * a categorical list: the handheld's eight, read off its screen with no menu open (checked on a real CX II CAS).
+ */
+const SPLIT_COLOURS = [CHART_BLUE, "#ff9a31", "#008200", "#ff0000", "#ffff00", "#ff00ff", "#0000ff", "#9c3400"];
 /** A pie chart's slices, in turn. */
 const SLICES = ["#2c64c8", "#e0832a", "#3c9a4a", "#c8453c", "#8a5cc2", "#2aa3b8", "#c25c9e", "#9a8a2a"];
 
@@ -103,13 +129,13 @@ export function shown(v: number, digits = "Auto"): string {
 /** A place Graph Trace stops at (or a point a click can select), on screen, with what it says there. */
 type Stop = { sx: number; sy: number; text: string };
 /** A point drawn on screen, by its place in the list (for Select All Points and clicks), and what hovering over it shows. */
-type Mark = { sx: number; sy: number; r: number; index: number; text: string; tip: string };
+type Mark = { sx: number; sy: number; r: number; index: number; text: string; tip: string; fill?: string };
 /**
  * Something else the pointer can be over, on screen: a bar (its points, which
  * a click selects) or a part of a box plot (Q₁, the median …), with what
  * hovering shows and where.
  */
-type Hot = { x0: number; y0: number; x1: number; y1: number; indices: number[]; tip: string; at: [number, number]; bar?: boolean };
+type Hot = { x0: number; y0: number; x1: number; y1: number; indices: number[]; tip: string; at: [number, number]; bar?: boolean; fill?: string };
 /** A value with no dot of its own (in a histogram or box plot), by its place on screen: what a box dragged round it selects, ringed on a box plot. */
 type Ghost = { sx: number; sy: number; index: number; ring: boolean };
 
@@ -140,6 +166,7 @@ export function DataStatsApp({
   onSlider,
   onSliderTyped,
   onSliderAction,
+  caption,
 }: {
   page: DataStatsPage;
   giac: Giac | null;
@@ -162,7 +189,14 @@ export function DataStatsApp({
   onSlider?: (name: string, value: number, final: boolean) => void;
   onSliderTyped?: (name: string, text: string) => void;
   onSliderAction?: (name: string, action: "move" | "settings" | "animate" | "minimize" | "delete") => void;
+  /**
+   * With no variable on the page yet, the list whose values are scattered over it
+   * (Set Caption's, else the problem's first list), as the handheld shows them.
+   */
+  caption?: string;
 }) {
+  // The variables raw's values were fetched for.
+  const rawVars = useRef<{ x?: string; y?: string }>({ x: page.x, y: page.y });
   const [raw, setRaw] = useState<{ x: Values | null; y: Values | null; xFreq: number[]; yFreq: number[]; split: string[] | null; edges: number[] | null }>({
     x: null,
     y: null,
@@ -220,13 +254,34 @@ export function DataStatsApp({
         } catch {
           edges = [];
         }
-      if (!cancelled) setRaw({ x, y, xFreq, yFreq, split, edges });
+      if (cancelled) return;
+      rawVars.current = { x: page.x, y: page.y };
+      setRaw({ x, y, xFreq, yFreq, split, edges });
     })();
     return () => {
       cancelled = true;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps -- toGiac changes each render; the bins' text stands for it
   }, [giac, ready, defined, page.x, page.y, page.xSummary, page.ySummary, page.split, page.binEdges]);
+
+  // The empty page's caption: the values scattered over it, before a variable is added.
+  const captionOf = !page.x && !page.y && !page.xSummary && !page.ySummary ? caption : undefined;
+  const [captionVals, setCaptionVals] = useState<string[] | null>(null);
+  useEffect(() => {
+    if (!giac || !ready || !captionOf) {
+      setCaptionVals(null);
+      return;
+    }
+    let cancelled = false;
+    void (async () => {
+      const v = parseValues(await giac(`evalf(${RENAME_IN[captionOf] ?? captionOf})`).catch(() => ""));
+      if (!cancelled) setCaptionVals(v.cats ?? v.nums.map((n) => (Number.isFinite(n) ? shown(n, page.digits) : "")));
+    })();
+    return () => {
+      cancelled = true;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- the digits only change how numbers read
+  }, [giac, ready, defined, captionOf]);
 
   // A point being dragged: the item's new values in the x and y lists, drawn (and worked into every
   // statistic) until the lists come back from the engine with them.
@@ -249,8 +304,29 @@ export function DataStatsApp({
   }, [raw.y, page.forceY, ny, nudge?.index]);
   const lay = layoutOf(xv, yv);
   const both = lay === "bothCat";
+  // A categorical list added on the other axis of a categorical plot takes the place of the one there (replacedAxis),
+  // judged by the lists whose values were last drawn without two categorical lists.
+  const lastVars = useRef(rawVars.current);
+  useEffect(() => {
+    const now = rawVars.current;
+    if (!both) {
+      lastVars.current = now;
+      return;
+    }
+    const drop = replacedAxis(lastVars.current, now);
+    if (!drop) return;
+    lastVars.current = { x: drop === "x" ? undefined : now.x, y: drop === "y" ? undefined : now.y };
+    onPage((p) => ({
+      ...p,
+      ...(drop === "x" ? { x: undefined, xSummary: undefined, forceX: undefined } : { y: undefined, ySummary: undefined, forceY: undefined }),
+      plot: ONE_VAR.includes(p.plot) ? p.plot : "dot",
+      window: undefined,
+    }));
+  }, [both, raw, onPage]);
   const main = lay && lay !== "bothCat" ? lay.main : null;
   const two = Boolean(lay && lay !== "bothCat" && lay.two);
+  // Numbers against categories: the numbers' plot, split by the categories (the axis they're on).
+  const by = lay && lay !== "bothCat" ? (lay.by ?? null) : null;
   const vertical = main === "y";
   const mainV = vertical ? yv : xv;
   const otherV = two ? (vertical ? xv : yv) : null;
@@ -259,19 +335,22 @@ export function DataStatsApp({
   // A list of text is categorical: it makes dot charts, bar charts and pie charts, not dot plots.
   const categorical = Boolean(mainV?.cats);
   const plot = effectivePlot(logicalPage(page, { main, two }), categorical);
-  const info: DataInfo = { xText: Boolean(raw.x?.cats), yText: Boolean(raw.y?.cats), main, categorical, two };
-  const infoKey = JSON.stringify(info);
-  const tellInfo = useRef(onInfo);
-  tellInfo.current = onInfo;
-  useEffect(() => {
-    tellInfo.current?.(JSON.parse(infoKey) as DataInfo);
-  }, [infoKey]);
-
   const one = ONE_VAR.includes(plot) || CAT_PLOTS.includes(plot);
   const cats = mainV?.cats;
   const nums = mainV?.nums;
   // Each category's count (or its summary list's total), in the page's Sort order.
-  const counts = useMemo(() => (cats ? categoryCounts(cats, summary ? freq : undefined, page.sort) : null), [cats, summary, freq, page.sort]);
+  // Down the y-axis the first category is at the top, so the columns run the other way up.
+  const counts = useMemo(
+    () => (cats ? columnOrder(categoryCounts(cats, summary ? freq : undefined, page.sort ?? "alpha"), vertical, plot) : null),
+    [cats, summary, freq, page.sort, vertical, plot],
+  );
+  // Split Categories by Variable on a categorical plot: each category's count in each group of the split list.
+  const catSplit = useMemo(
+    () => (cats && page.split && raw.split && plot !== "pie" ? splitCounts(cats, raw.split, summary ? freq : undefined) : null),
+    [cats, page.split, raw.split, plot, summary, freq],
+  );
+  // Each category keeps its colour whatever the order, as on the handheld: by its place in alpha order (checked on a real CX II CAS).
+  const catColour = useMemo(() => new Map(cats ? categoryCounts(cats, undefined, "alpha").map((c, i) => [c.name, SPLIT_COLOURS[i % SPLIT_COLOURS.length]!]) : []), [cats]);
   // A summary list counts each value that many times; it has to hold whole numbers to do that.
   const expanded = useMemo(() => (!cats && summary && nums ? expandSummary(nums, freq) : null), [cats, summary, nums, freq]);
   const badSummary = Boolean(!cats && summary && !expanded);
@@ -285,10 +364,22 @@ export function DataStatsApp({
   }, [cats, counts, expanded, summary, nums]);
   // The one-list plots leave out what isn't a number (an empty cell, text forced numeric).
   const values = useMemo(() => (one && !cats ? xs.filter(Number.isFinite) : xs), [one, cats, xs]);
+  // The histogram's bins: the student's, or the handheld's own from all the values (a split shares them).
+  const bins = useMemo(() => (plot === "histogram" && !cats && values.length ? (page.bins ?? autoBins(values)) : null), [plot, cats, values, page.bins]);
+  const shownBins = bins;
+  const info: DataInfo = { xText: Boolean(raw.x?.cats), yText: Boolean(raw.y?.cats), main, categorical, two, by, bins };
+  const infoKey = JSON.stringify(info);
+  const tellInfo = useRef(onInfo);
+  tellInfo.current = onInfo;
+  useEffect(() => {
+    tellInfo.current?.(JSON.parse(infoKey) as DataInfo);
+  }, [infoKey]);
   // Split Categories by Variable: the numbers in a band for each category of the split list.
+  // Numbers against a categorical list split by it the same way.
+  const splitBy = by ? ((by === "x" ? xv : yv)?.cats ?? null) : page.split ? raw.split : null;
   const bands = useMemo(
-    () => (page.split && raw.split && one && !cats && !summary && nums ? splitGroups(nums, raw.split) : null),
-    [page.split, raw.split, one, cats, summary, nums],
+    () => (splitBy && one && !cats && !summary && nums ? splitGroups(nums, splitBy) : null),
+    [splitBy, one, cats, summary, nums],
   );
   // Kept between renders, so what's worked out from them (the regression, the drawing) isn't redone each time.
   const ys = useMemo(() => (one || !otherV ? [] : otherV.nums.slice(0, xs.length)), [one, otherV, xs.length]);
@@ -306,7 +397,9 @@ export function DataStatsApp({
   const usable = !both && (counts ? counts.length > 0 : values.length > 0) && (one || pts.length > 0);
   const fitted = useMemo((): GraphWindow | null => {
     if (!usable) return null;
-    if (counts && one) return categoryWindow(counts, plot);
+    // Split, the columns' heights are the groups' counts.
+    if (counts && one && catSplit) return categoryWindow(counts.map((c) => ({ n: Math.max(0, ...catSplit.groups.map((gr) => catSplit.n(c.name, gr))) })), plot);
+    if (counts && one) return categoryWindow(counts, plot, Boolean(summary));
     // Categories against a y list: a column for each category, the y list's spread up the side.
     if (counts) return { ...fitWindow({ ...page, plot }, pts.map((p) => p[0]), pts.map((p) => p[1])), xmin: -0.6, xmax: counts.length - 0.4 };
     if (edges) {
@@ -317,11 +410,11 @@ export function DataStatsApp({
     const f = fitWindow({ ...page, plot }, values, ys);
     // Split bands: each band's stacks or bars are drawn on the tallest band's scale.
     if (bands && plot !== "box") {
-      const tallest = bands.map((b) => fitWindow({ ...page, plot }, b.values, []).ymax);
+      const tallest = bands.map((b) => fitWindow({ ...page, plot, bins: bins ?? undefined }, b.values, []).ymax);
       return { ...f, ymax: Math.max(...tallest) };
     }
     return f;
-  }, [usable, counts, one, plot, page, pts, values, ys, edges, bands]);
+  }, [usable, counts, one, plot, page, pts, values, ys, edges, bands, catSplit, bins]);
   // The window is kept as the screen shows it; a plot up the y-axis works in it turned.
   const w: GraphWindow | null = page.window ? (vertical ? swapWindow(page.window) : page.window) : fitted;
   const tellWindow = useRef(onWindow);
@@ -332,8 +425,30 @@ export function DataStatsApp({
     tellWindow.current(JSON.parse(shownKey) as GraphWindow | null);
   }, [shownKey]);
 
+  const reg = useMemo(() => {
+    // Categories have no numeric x for a regression to fit.
+    if (!page.regression || pts.length < 2 || counts) return null;
+    try {
+      const [rx, ry] = [pts.map((p) => p[0]), pts.map((p) => p[1])];
+      const r = ITERATIVE.has(page.regression) ? statProcedure(page.regression, [rx, ry]) : regression(page.regression, rx, ry);
+      const r2 = r.rows.find(([k]) => k === "r²" || k === "R²");
+      return { eqn: r.regEqn ?? "", r2: typeof r2?.[1] === "number" ? r2[1] : undefined };
+    } catch {
+      return null;
+    }
+  }, [page.regression, pts, counts]);
+
   // Plot Function and Plot Value: worked out by the engine over the window (again when a slider moves).
-  const fnKey = JSON.stringify([page.functions, page.values, page.shade, w && [w.xmin, w.xmax], xs.length, page.sliders?.map((s) => s.value)]);
+  // The normal curve Show Normal PDF draws, as an expression in x the engine can shade under.
+  const normalExpr = useMemo(() => {
+    if (!page.normalPdf || !bins || values.length < 2) return undefined;
+    const n = values.length;
+    const mean = values.reduce((a, b) => a + b, 0) / n;
+    const sd = Math.sqrt(values.reduce((a, b) => a + (b - mean) ** 2, 0) / (n - 1));
+    const k = page.histScale === "density" ? 1 : page.histScale === "percent" ? 100 * bins.width : n * bins.width;
+    return sd > 0 ? `${k}*exp(-0.5*((x-(${mean}))/${sd})^2)/(${sd}*sqrt(2*pi))` : undefined;
+  }, [page.normalPdf, page.histScale, bins, values]);
+  const fnKey = JSON.stringify([normalExpr, page.functions, page.values, page.shade, w && [w.xmin, w.xmax], xs.length, page.sliders?.map((s) => s.value), reg?.eqn]);
   useEffect(() => {
     if (!giac || !ready || !w) return;
     let cancelled = false;
@@ -352,7 +467,8 @@ export function DataStatsApp({
       for (const v of page.values ?? []) {
         try {
           const at = parseNumbers(await giac(`evalf(${toGiac(v)})`))[0];
-          if (at !== undefined) vals.push({ at, label: `${v} = ${shown(at, page.digits)}` });
+          // v1, v2 … as the handheld names them: v1:=5. (checked on a real CX II CAS).
+          if (at !== undefined) vals.push({ at, label: `v${vals.length + 1}:=${labelNumber(at, page.digits)}` });
         } catch {
           // A value that doesn't work out isn't drawn.
         }
@@ -360,7 +476,9 @@ export function DataStatsApp({
       // Shade Under Function: the curve between the bounds, and the area the engine works out under it.
       let shade: { parts: [number, number][][]; area: number; label?: string } | undefined;
       const s = page.shade;
-      const f = s ? page.functions?.[s.fn] : undefined;
+      // Function -1 is the regression shown, which can be shaded under too (checked on a real CX II CAS).
+      // Function -2 is the histogram's normal curve, on the bars' scale.
+      const f = s ? (s.fn === -1 ? reg?.eqn : s.fn === -2 ? normalExpr : page.functions?.[s.fn]) : undefined;
       if (s && f) {
         try {
           const parts: [number, number][][] = [];
@@ -388,29 +506,20 @@ export function DataStatsApp({
     // eslint-disable-next-line react-hooks/exhaustive-deps -- fnKey stands for them
   }, [giac, ready, fnKey]);
 
-  const reg = useMemo(() => {
-    // Categories have no numeric x for a regression to fit.
-    if (!page.regression || pts.length < 2 || counts) return null;
-    try {
-      const [rx, ry] = [pts.map((p) => p[0]), pts.map((p) => p[1])];
-      const r = ITERATIVE.has(page.regression) ? statProcedure(page.regression, [rx, ry]) : regression(page.regression, rx, ry);
-      const r2 = r.rows.find(([k]) => k === "r²" || k === "R²");
-      return { eqn: r.regEqn ?? "", r2: typeof r2?.[1] === "number" ? r2[1] : undefined };
-    } catch {
-      return null;
-    }
-  }, [page.regression, pts, counts]);
 
   // What residuals are measured from, as the handheld picks: the regression, else the movable line, else the first function.
   const movable = page.movable;
   const firstFn = extra.fns[0];
+  // What Analyze added last comes first, as the handheld measures from the selected curve (residualSource).
+  const source = residualSource({ ...page, regression: reg ? page.regression : undefined, functions: firstFn?.length ? page.functions : undefined });
+  const lastFn = page.lastAdded === "functions" ? extra.fns.at(-1) : firstFn;
   const against = useMemo<((x: number) => number) | null>(() => {
     if (one || counts) return null;
-    if (reg) return equationFn(reg.eqn);
-    if (movable && movable.vx === undefined) return (x) => movable.m * x + movable.b;
-    if (firstFn?.length) return sampled(firstFn);
+    if (source === "regression" && reg) return equationFn(reg.eqn);
+    if (source === "movable" && movable) return (x) => movable.m * x + movable.b;
+    if (source === "functions" && lastFn?.length) return sampled(lastFn);
     return null;
-  }, [one, counts, reg, movable, firstFn]);
+  }, [one, counts, reg, movable, lastFn, source]);
   const resid = useMemo(() => (against ? residuals(pts, against) : []), [against, pts]);
   const residualPlot = Boolean(page.residualPlot && against && resid.length && !vertical);
 
@@ -542,6 +651,40 @@ export function DataStatsApp({
     };
     let curveStops: () => Stop[][] = () => [];
 
+    if (!w && captionOf && captionVals) {
+      // As the handheld shows a page with no variable yet: the caption list's values as labelled dots
+      // scattered over it, each in its own place for the page (seeded, so they don't jump about).
+      const rand = seeded(page.id * 7919 + [...captionOf].reduce((h, ch) => h * 31 + ch.charCodeAt(0), 0));
+      // The handheld's dots: 13 of its pixels across with a black edge, each value beside its dot in the maths face
+      // (checked on a real CX II CAS).
+      const px = size.w / 298;
+      const r = 6 * px;
+      g.font = `${fs}px "Source Sans 3 Variable", sans-serif`;
+      g.textAlign = "left";
+      g.fillStyle = palette.casInk;
+      g.fillText(`Caption: ${captionOf}`, fs * 0.5, fs * 1.4);
+      g.font = `${fs}px ${mathStack()}`;
+      const sel = page.selected;
+      captionVals.forEach((v, i) => {
+        if (!v) return;
+        const sx = r * 2 + rand() * (size.w - r * 4 - fs * 2);
+        const sy = fs * 3 + rand() * (size.h - fs * 3 - r * 3);
+        const chosen = sel === "all" || (Array.isArray(sel) && sel.includes(i));
+        g.fillStyle = chosen ? PALE : CHART_BLUE;
+        g.beginPath();
+        g.arc(sx, sy, r, 0, Math.PI * 2);
+        g.fill();
+        g.strokeStyle = palette.casInk;
+        g.lineWidth = chosen ? 2.5 : px;
+        g.stroke();
+        g.fillStyle = palette.casInk;
+        g.fillText(v, sx + r * 1.5, sy + fs * 0.35);
+        marks.current.push({ sx, sy, r, index: i, text: `${captionOf} = ${v}`, tip: v });
+      });
+      drawTexts();
+      return;
+    }
+
     if (!w) {
       g.fillStyle = palette.casInk;
       g.textAlign = "center";
@@ -551,7 +694,10 @@ export function DataStatsApp({
           ? "Two categorical lists: split one by the other"
           : badSummary
             ? "Frequencies must be whole numbers"
-            : page.x || page.y
+            : // A list with entries but no numbers (text forced numeric) has no numeric data (checked on a real CX II CAS).
+              !cats && nums?.length && !nums.some(Number.isFinite)
+              ? "No numeric data"
+              : page.x || page.y
               ? "No data in this variable"
               : "No lists in this problem",
         size.w / 2,
@@ -566,27 +712,44 @@ export function DataStatsApp({
       const total = counts.reduce((n, c) => n + c.n, 0);
       const cx = size.w / 2;
       const cy = size.h / 2;
-      const r = Math.min(size.w, size.h) * 0.34;
+      // 67 of the handheld's pixels across the radius, in the middle of the page (checked on a real CX II CAS).
+      const r = Math.min((67 * size.w) / 298, size.h * 0.4);
+      const sel = page.selected;
       pieSlices(counts).forEach((sl, i) => {
-        g.fillStyle = SLICES[i % SLICES.length]!;
+        // A slice holding a selected point turns pale inside a heavier edge, as a bar does (checked on a real CX II CAS).
+        const picked = Boolean(sel && cats && !summary && cats.some((k, j) => k === sl.name && (sel === "all" || sel.includes(j))));
+        const colour = catColour.get(sl.name) ?? SLICES[i % SLICES.length]!;
+        g.fillStyle = picked ? paleOf(colour) : colour;
         g.beginPath();
         g.moveTo(cx, cy);
         g.arc(cx, cy, r, sl.from, sl.to);
         g.closePath();
         g.fill();
-        g.strokeStyle = palette.casScreen;
-        g.lineWidth = 1.5;
+        // Each slice edged in black, as the handheld draws them (checked on a real CX II CAS).
+        g.strokeStyle = palette.casInk;
+        g.lineWidth = ((picked ? 3 : 1) * size.w) / 298;
         g.stroke();
         if (!sl.share) return;
         const mid = (sl.from + sl.to) / 2;
-        const lx = cx + Math.cos(mid) * r * 1.1;
-        const ly = cy + Math.sin(mid) * r * 1.1;
+        const lx = cx + Math.cos(mid) * r * 1.12;
+        const ly = cy + Math.sin(mid) * r * 1.12;
         g.fillStyle = palette.casInk;
         g.textAlign = Math.cos(mid) > 0.15 ? "left" : Math.cos(mid) < -0.15 ? "right" : "center";
         const room = Math.cos(mid) > 0.15 ? size.w - lx : Math.cos(mid) < -0.15 ? lx : size.w;
-        const full = `${sl.name}: ${shown(sl.n, page.digits)} (${shown((sl.n / (total || 1)) * 100, page.digits)}%)`;
-        // Show All Labels adds each slice's count and share of the whole.
-        g.fillText(fit(g, page.labels ? full : sl.name, room - fs * 0.3), lx, ly + (Math.sin(mid) > 0.5 ? fs * 0.8 : Math.sin(mid) < -0.5 ? 0 : fs * 0.35));
+        const share = `${((sl.n / (total || 1)) * 100).toFixed(1)}%`;
+        const full = `${sl.name}: ${shown(sl.n, page.digits)} (${share})`;
+        g.fillText(fit(g, sl.name, room - fs * 0.3), lx, ly + (Math.sin(mid) > 0.5 ? fs * 0.8 : Math.sin(mid) < -0.5 ? 0 : fs * 0.35));
+        // Show All Labels writes each slice's share inside it, haloed in white; the names stay outside (checked on a real CX II CAS).
+        if (page.labels) {
+          const ix = cx + Math.cos(mid) * r * 0.62;
+          const iy = cy + Math.sin(mid) * r * 0.62 + fs * 0.35;
+          g.textAlign = "center";
+          g.strokeStyle = "#ffffff";
+          g.lineWidth = fs * 0.2;
+          g.lineJoin = "round";
+          g.strokeText(share, ix, iy);
+          g.fillText(share, ix, iy);
+        }
         stops.push({ sx: cx + Math.cos(mid) * r * 0.6, sy: cy + Math.sin(mid) * r * 0.6, text: full });
       });
       drawTrace();
@@ -642,9 +805,23 @@ export function DataStatsApp({
     g.fillStyle = palette.casLabel;
     g.lineWidth = 1;
     const base = one ? plotH : Y(Math.max(w.ymin, Math.min(w.ymax, 0)));
+    // A dot or bar chart has no axis line: its category names sit on the grey strip the plot stands on, as the
+    // handheld draws it (checked on a real CX II CAS).
+    const strip = Boolean(counts && one);
+    if (strip) {
+      g.fillStyle = "#dcdcdc";
+      g.fillRect(0, plotH, lw, lh - plotH);
+      g.fillStyle = palette.casLabel;
+    }
     g.beginPath();
-    g.moveTo(0, base);
-    g.lineTo(lw, base);
+    if (!strip) {
+      g.moveTo(0, base);
+      g.lineTo(lw, base);
+    } else if (summary && plot === "bar") {
+      // A summary list's bars stand on 0, drawn across.
+      g.moveTo(0, Y(0));
+      g.lineTo(lw, Y(0));
+    }
     // Categories have no x = 0: the y-axis stays at the left edge.
     const left = counts ? 0 : X(Math.max(w.xmin, Math.min(w.xmax, 0)));
     if (!one) {
@@ -693,15 +870,15 @@ export function DataStatsApp({
       g.fill();
     };
     /** A point a click can select: its screen place, kept for hit-testing. */
-    const mark = (lx: number, ly: number, r: number, index: number, text: string, tip = text) => {
+    const mark = (lx: number, ly: number, r: number, index: number, text: string, tip = text, fill?: string) => {
       const [sx, sy] = S(lx, ly);
-      marks.current.push({ sx, sy, r, index, text, tip });
+      marks.current.push({ sx, sy, r, index, text, tip, fill });
     };
     /** A bar or a part of a box plot, from its logical corners: what's under the pointer there, and what it says. */
-    const hot = (lx0: number, ly0: number, lx1: number, ly1: number, indices: number[], tip: string, at: [number, number], bar = false) => {
+    const hot = (lx0: number, ly0: number, lx1: number, ly1: number, indices: number[], tip: string, at: [number, number], bar = false, fill?: string) => {
       const [ax, ay] = S(lx0, ly0);
       const [bx, by] = S(lx1, ly1);
-      hots.current.push({ x0: Math.min(ax, bx), y0: Math.min(ay, by), x1: Math.max(ax, bx), y1: Math.max(ay, by), indices, tip, at: S(at[0], at[1]), bar });
+      hots.current.push({ x0: Math.min(ax, bx), y0: Math.min(ay, by), x1: Math.max(ax, bx), y1: Math.max(ay, by), indices, tip, at: S(at[0], at[1]), bar, fill });
     };
     const ghost = (lx: number, ly: number, index: number, ring: boolean) => {
       const [sx, sy] = S(lx, ly);
@@ -719,21 +896,78 @@ export function DataStatsApp({
     g.fillStyle = g.strokeStyle = PLOT;
 
     /** One numeric list's plot, in the band set by bandTop and bandH. */
-    const drawOne = (vals: number[], idx: number[], tag: string) => {
-      g.fillStyle = g.strokeStyle = PLOT;
+    /** A split group's mark: a circle, square, triangle or diamond, in its colour with a dark edge. */
+    const shape = (k: number, x: number, y: number, r: number, colour: string, edge = 0.75) => {
+      g.fillStyle = colour;
+      g.strokeStyle = palette.casInk;
+      g.lineWidth = edge;
+      g.beginPath();
+      const kind = k % 4;
+      if (kind === 0) g.arc(x, y, r, 0, Math.PI * 2);
+      else if (kind === 1) g.rect(x - r, y - r, r * 2, r * 2);
+      else if (kind === 2) {
+        g.moveTo(x, y - r * 1.1);
+        g.lineTo(x + r * 1.1, y + r);
+        g.lineTo(x - r * 1.1, y + r);
+        g.closePath();
+      } else {
+        g.moveTo(x, y - r * 1.2);
+        g.lineTo(x + r * 1.2, y);
+        g.lineTo(x, y + r * 1.2);
+        g.lineTo(x - r * 1.2, y);
+        g.closePath();
+      }
+      g.fill();
+      g.stroke();
+    };
+    /** The split list's key, top left as the handheld draws it: its name, then each group's mark and name. */
+    const splitKey = (mark: "shape" | "square") => {
+      if (!catSplit || !page.split || page.hideLegend) return;
+      screen();
+      g.font = `${fs}px "Source Sans 3 Variable", sans-serif`;
+      const lineH = fs * 1.35;
+      const wide = Math.max(g.measureText(page.split).width, ...catSplit.groups.map((gr) => g.measureText(gr).width + fs * 1.4)) + fs * 0.8;
+      const high = lineH * (catSplit.groups.length + 1) + fs * 0.3;
+      g.fillStyle = palette.casScreen;
+      g.fillRect(1, 1, wide, high);
+      g.strokeStyle = palette.casInk;
+      g.lineWidth = 0.75;
+      g.strokeRect(1, 1, wide, high);
+      g.fillStyle = palette.casInk;
+      g.textAlign = "left";
+      g.fillText(page.split, fs * 0.4, lineH * 0.85);
+      catSplit.groups.forEach((gr, k) => {
+        const y = lineH * (k + 1.5);
+        const colour = SPLIT_COLOURS[k % SPLIT_COLOURS.length]!;
+        if (mark === "shape") shape(k, fs * 0.85, y, fs * 0.38, colour);
+        else shape(1, fs * 0.85, y, fs * 0.38, colour);
+        g.fillStyle = palette.casInk;
+        g.fillText(gr, fs * 1.6, y + fs * 0.35);
+      });
+      logical();
+    };
+    const drawOne = (vals: number[], idx: number[], tag: string, colour = PLOT) => {
+      g.fillStyle = g.strokeStyle = colour;
       const bottom = bandTop + bandH;
       if (plot === "dot") {
-        const r = Math.max(3, size.w * 0.009);
+        // As the handheld draws them: 13 of its pixels across, the chart blue with a black edge, stacked 14 pixels
+        // apart with the lowest 2 pixels above the axis (checked on a real CX II CAS). Tall stacks get smaller dots.
+        const stacks = dotStacks(vals);
+        const most = Math.max(1, ...stacks.map(([, h]) => h));
+        const px = size.w / 298;
+        const pitch = Math.min(14 * px, (bandH - fs * 0.5) / most);
+        const r = Math.min(6 * px, pitch * 0.43);
+        const at = (h: number) => bottom - 2 * px - r - px / 2 - (h - 1) * pitch;
+        const fill = colour === PLOT ? (page.fill ?? CHART_BLUE) : colour;
         const seen = new Map<number, number>();
-        dotStacks(vals).forEach(([x, h], j) => {
-          const ly = bottom - 2 - (h - 0.5) * r * 2.3;
-          dot(X(x), ly, r);
-          mark(X(x), ly, r, idx[j]!, `${tag}${name} = ${shown(x, page.digits)}`, shown(x, page.digits));
+        stacks.forEach(([x, h], j) => {
+          shape(0, X(x), at(h), r, fill, px);
+          mark(X(x), at(h), r, idx[j]!, `${tag}${name} = ${shown(x, page.digits)}`, shown(x, page.digits), fill);
           seen.set(x, h);
         });
         // One stop for each value, at the top of its stack.
         for (const [x, h] of [...seen].sort((a, b) => a[0] - b[0]))
-          stop(X(x), bottom - 2 - (h - 0.5) * r * 2.3, `${tag}${name} = ${shown(x, page.digits)}${h > 1 ? ` (${h} values)` : ""}`);
+          stop(X(x), at(h), `${tag}${name} = ${shown(x, page.digits)}${h > 1 ? ` (${h} values)` : ""}`);
       } else if (plot === "box") {
         const b = boxPlot(vals, page.extendWhiskers);
         const mid = bandTop + bandH * 0.5;
@@ -777,7 +1011,8 @@ export function DataStatsApp({
         }
         vals.forEach((v, j) => ghost(X(v), mid, idx[j]!, true));
       } else if (plot === "histogram") {
-        const bins = page.bins ?? autoBins(vals);
+        // One set of bins for the whole plot, split or not: Equal Bin Width is the plot's.
+        const bins = shownBins ?? page.bins ?? autoBins(vals);
         const bars = edges ? edgeBars(vals, edges, page.histScale) : histogramBars(vals, bins, page.histScale);
         bars.forEach((bin, k) => {
           // Its points, for a click to select and for hovering to count: the last bar takes its right edge too.
@@ -785,9 +1020,11 @@ export function DataStatsApp({
           const inBar = vals.flatMap((v, j) => (v >= bin.from && (v < bin.to || (last && v <= bin.to)) ? [idx[j]!] : []));
           const n = inBar.length;
           hot(X(bin.from), Y(bin.h), X(bin.to), Y(0), inBar, `${tag}[${bin.from.toFixed(3)}, ${bin.to.toFixed(3)}) ${n} ${n === 1 ? "point" : "points"}`, [(X(bin.from) + X(bin.to)) / 2, Y(bin.h) - fs * 0.2], true);
-          g.fillStyle = page.fill ?? "#9dbfea";
+          // The chart blue, edged in black, as the handheld draws its bars (checked on a real CX II CAS).
+          g.fillStyle = colour === PLOT ? (page.fill ?? CHART_BLUE) : colour;
           g.fillRect(X(bin.from), Y(bin.h), X(bin.to) - X(bin.from), Y(0) - Y(bin.h));
-          g.strokeStyle = PLOT;
+          g.strokeStyle = palette.casInk;
+          g.lineWidth = 1;
           g.strokeRect(X(bin.from), Y(bin.h), X(bin.to) - X(bin.from), Y(0) - Y(bin.h));
           if (page.labels) label(shown(bin.h, page.digits), [(X(bin.from) + X(bin.to)) / 2, Y(bin.h) - fs * 0.3]);
           stop((X(bin.from) + X(bin.to)) / 2, Y(bin.h), `${tag}[${shown(bin.from, page.digits)}, ${shown(bin.to, page.digits)}): ${shown(bin.h, page.digits)}`);
@@ -818,30 +1055,101 @@ export function DataStatsApp({
       }
     };
 
-    if (plot === "dotchart" && counts && cats) {
-      // A stack of dots over each category, one for each time it appears; tall stacks get smaller dots to fit.
-      const most = Math.max(1, ...counts.map((c) => Math.round(c.n)));
-      const r = Math.min(Math.max(3, size.w * 0.009), (plotH - fs) / (most * 2.3));
+    if (plot === "dotchart" && counts && cats && catSplit) {
+      // Split: each category's column holds a stack for each group, side by side, each group its own colour and
+      // shape, an empty group a short line on the axis (checked on a real CX II CAS).
+      const G = catSplit.groups.length || 1;
+      const most = Math.max(1, ...counts.flatMap((c) => catSplit.groups.map((gr) => Math.round(catSplit.n(c.name, gr)))));
+      // The same marks as an unsplit dot chart: 13 of the handheld's pixels, each touching the next.
+      const px = size.w / 298;
+      const pitch = Math.min(12 * px, (plotH - fs) / most);
+      const r = pitch / 2;
       counts.forEach((c, i) => {
+        catSplit.groups.forEach((gr, k) => {
+          const cx = X(i - 0.4 + ((k + 0.5) * 0.8) / G);
+          const n = Math.round(catSplit.n(c.name, gr));
+          const colour = SPLIT_COLOURS[k % SPLIT_COLOURS.length]!;
+          g.fillStyle = g.strokeStyle = colour;
+          if (!n) {
+            g.lineWidth = 2;
+            g.beginPath();
+            g.moveTo(cx - r * 1.2, plotH - 1);
+            g.lineTo(cx + r * 1.2, plotH - 1);
+            g.stroke();
+          }
+          const items = summary ? [] : cats.flatMap((kk, j) => (kk === c.name && raw.split?.[j] === gr ? [j] : []));
+          for (let h = 1; h <= n; h++) {
+            const ly = plotH - r - px / 2 - (h - 1) * pitch;
+            shape(k, cx, ly, r, colour, px);
+            if (items[h - 1] !== undefined) mark(cx, ly, r, items[h - 1]!, `${name} = ${c.name}, ${page.split} = ${gr}`, `${c.name}, ${gr}`, colour);
+          }
+          stop(cx, plotH - r - px / 2 - (Math.max(1, n) - 1) * pitch, `${c.name}, ${gr}: ${shown(n, page.digits)}`);
+        });
+      });
+      splitKey("shape");
+    } else if (plot === "bar" && counts && catSplit) {
+      // Split: a bar for each group in each category's column, side by side, each group its own colour.
+      const G = catSplit.groups.length || 1;
+      const slot = (X(1) - X(0)) * (0.78 / G);
+      counts.forEach((c, i) => {
+        catSplit.groups.forEach((gr, k) => {
+          const cx = X(i - 0.39 + ((k + 0.5) * 0.78) / G);
+          const n = catSplit.n(c.name, gr);
+          const half = slot * 0.42;
+          const colour = SPLIT_COLOURS[k % SPLIT_COLOURS.length]!;
+          const inBar = summary ? [] : cats!.flatMap((kk, j) => (kk === c.name && raw.split?.[j] === gr ? [j] : []));
+          hot(cx - half, Y(n), cx + half, Y(0), inBar, `${c.name}, ${gr}: ${shown(n, page.digits)}`, [cx, Y(n) - fs * 0.2], true, colour);
+          g.fillStyle = colour;
+          g.fillRect(cx - half, Y(n), half * 2, Y(0) - Y(n));
+          g.strokeStyle = n ? palette.casInk : colour;
+          g.lineWidth = n ? 1 : 2;
+          g.strokeRect(cx - half, Y(n), half * 2, Y(0) - Y(n));
+          if (page.labels) label(shown(n, page.digits), [cx, Y(n) - fs * 0.3]);
+          stop(cx, Y(n), `${c.name}, ${gr}: ${shown(n, page.digits)}`);
+        });
+      });
+      splitKey("square");
+    } else if (plot === "dotchart" && counts && cats) {
+      // A stack of dots over each category, one for each time it appears, standing on the foot of the plot: as the
+      // handheld draws them, 13 of its pixels across with a black edge, each touching the next (checked on a real
+      // CX II CAS). Tall stacks get smaller dots to fit.
+      const most = Math.max(1, ...counts.map((c) => Math.round(c.n)));
+      const px = size.w / 298;
+      const pitch = Math.min(12 * px, (plotH - fs) / most);
+      const r = pitch / 2;
+      counts.forEach((c, i) => {
+        // Each category in its own colour, as the handheld draws a dot chart.
+        const colour = page.fill ?? catColour.get(c.name) ?? PLOT;
         // Without a summary list, each dot is one of the list's entries, in order.
         const items = summary ? [] : cats.flatMap((k, j) => (k === c.name ? [j] : []));
+        const at = (h: number) => plotH - r - px / 2 - (h - 1) * pitch;
         for (let h = 1; h <= Math.round(c.n); h++) {
-          const ly = plotH - 2 - (h - 0.5) * r * 2.3;
-          dot(X(i), ly, r);
-          if (items[h - 1] !== undefined) mark(X(i), ly, r, items[h - 1]!, `${name} = ${c.name}`, c.name);
+          shape(0, X(i), at(h), r, colour, px);
+          if (items[h - 1] !== undefined) mark(X(i), at(h), r, items[h - 1]!, `${name} = ${c.name}`, c.name, colour);
         }
-        stop(X(i), plotH - 2 - (Math.round(c.n) - 0.5) * r * 2.3, `${c.name}: ${shown(c.n, page.digits)}`);
+        stop(X(i), at(Math.max(1, Math.round(c.n))), `${c.name}: ${shown(c.n, page.digits)}`);
       });
     } else if (plot === "bar" && counts) {
-      const half = (X(1) - X(0)) * 0.32;
+      // Bars four fifths of a column wide, each category in its own colour, edged in black; the pointer over one
+      // names it with its count and share, "b: 2 cases (25.0%)" (checked on a real CX II CAS).
+      const half = (X(1) - X(0)) * 0.4;
+      const total = counts.reduce((t, c) => t + c.n, 0) || 1;
       counts.forEach((c, i) => {
         const inBar = summary || !cats ? [] : cats.flatMap((k, j) => (k === c.name ? [j] : []));
-        hot(X(i) - half, Y(c.n), X(i) + half, Y(0), inBar, `${c.name}: ${shown(c.n, page.digits)}`, [X(i), Y(c.n) - fs * 0.2], true);
-        g.fillStyle = page.fill ?? "#9dbfea";
+        const tip = `${c.name}: ${shown(c.n, page.digits)} ${c.n === 1 ? "case" : "cases"} (${((c.n / total) * 100).toFixed(1)}%)`;
+        const colour = page.fill ?? catColour.get(c.name) ?? CHART_BLUE;
+        hot(X(i) - half, Y(c.n), X(i) + half, Y(0), inBar, tip, [X(i), Y(c.n) - fs * 0.2], true, colour);
+        g.fillStyle = colour;
         g.fillRect(X(i) - half, Y(c.n), half * 2, Y(0) - Y(c.n));
-        g.strokeStyle = PLOT;
+        g.strokeStyle = palette.casInk;
+        g.lineWidth = size.w / 298;
         g.strokeRect(X(i) - half, Y(c.n), half * 2, Y(0) - Y(c.n));
-        if (page.labels) label(shown(c.n, page.digits), [X(i), Y(c.n) - fs * 0.3]);
+        // Show All Labels: the count and its share over each bar, inside the top of one with no room above
+        // (checked on a real CX II CAS).
+        if (page.labels) {
+          const room = vertical || Y(c.n) > fs * 1.6;
+          label(`${shown(c.n, page.digits)} (${((c.n / total) * 100).toFixed(1)}%)`, [X(i), room ? Y(c.n) - fs * 0.3 : Y(c.n) + fs * 1.1]);
+        }
         stop(X(i), Y(c.n), `${c.name}: ${shown(c.n, page.digits)}`);
       });
     } else if (one && bands) {
@@ -849,11 +1157,15 @@ export function DataStatsApp({
       const gap = fs * 0.3;
       const each = (plotH - gap * (bands.length - 1)) / bands.length;
       bands.forEach((b, k) => {
-        bandTop = k * (each + gap);
+        // Across the x-axis the first category is at the left, down the y-axis at the top (checked on a real CX II CAS).
+        const pos = vertical ? bands.length - 1 - k : k;
+        bandTop = pos * (each + gap);
         bandH = each;
-        const idx = (nums ?? []).flatMap((v, j) => (raw.split?.[j] === b.name && Number.isFinite(v) ? [j] : []));
-        drawOne(b.values, idx, `${b.name}: `);
-        if (k) {
+        const idx = (nums ?? []).flatMap((v, j) => (splitBy?.[j] === b.name && Number.isFinite(v) ? [j] : []));
+        // Split by a list on the other axis, each category has its own colour, as the handheld draws it.
+        drawOne(b.values, idx, `${b.name}: `, by ? SPLIT_COLOURS[k % SPLIT_COLOURS.length] : undefined);
+        // Against a categorical list the bands have no rule between them (checked on a real CX II CAS).
+        if (pos && !by) {
           g.strokeStyle = palette.casRule;
           g.lineWidth = 0.5;
           g.beginPath();
@@ -862,7 +1174,9 @@ export function DataStatsApp({
           g.stroke();
         }
         g.fillStyle = palette.casLabel;
-        put(fit(g, b.name, lw * 0.4), [fs * 0.3, bandTop + fs * 1.1], "left", { dx: -fs * 0.9, dy: 0, align: "right" });
+        // Across the x-axis each name sits under the middle of its band, as the handheld writes it.
+        const named = vertical ? bandTop + bandH / 2 : bandTop + fs * 1.1;
+        put(fit(g, b.name, vertical ? bandH : lw * 0.4), [fs * 0.3, named], "left", { dx: 0, dy: 0, align: "center" });
       });
       bandTop = 0;
       bandH = plotH;
@@ -896,18 +1210,19 @@ export function DataStatsApp({
       const has = (i: number) => sel === "all" || sel.includes(i);
       const chosen = marks.current.filter((m) => has(m.index));
       // As the handheld marks what's selected: filled pale inside a heavy black edge, a dot, a bar
-      // holding any selected value, or a ring on a box plot's line for each selected value.
+      // holding any selected value, or a ring on a box plot's line for each selected value. A category's dots
+      // and bars turn a pale version of their own colour, inside an edge three pixels wide (checked on a real CX II CAS).
       g.strokeStyle = palette.casInk;
-      g.lineWidth = 2.5;
+      g.lineWidth = counts ? (3 * size.w) / 298 : 2.5;
       for (const h of hots.current)
         if (h.bar && h.indices.some(has)) {
-          g.fillStyle = PALE;
+          g.fillStyle = h.fill ? paleOf(h.fill) : PALE;
           g.fillRect(h.x0, h.y0, h.x1 - h.x0, h.y1 - h.y0);
           g.strokeRect(h.x0, h.y0, h.x1 - h.x0, h.y1 - h.y0);
         }
       const rings = ghosts.current.filter((gh) => gh.ring && has(gh.index));
-      for (const m of [...chosen, ...rings.map((gh) => ({ sx: gh.sx, sy: gh.sy, r: Math.max(3, size.w * 0.009) }))]) {
-        g.fillStyle = PALE;
+      for (const m of [...chosen, ...rings.map((gh) => ({ sx: gh.sx, sy: gh.sy, r: Math.max(3, size.w * 0.009), fill: undefined }))]) {
+        g.fillStyle = m.fill ? paleOf(m.fill) : PALE;
         g.beginPath();
         g.arc(m.sx, m.sy, m.r, 0, Math.PI * 2);
         g.fill();
@@ -916,7 +1231,8 @@ export function DataStatsApp({
       const count = chosen.length || ghosts.current.filter((gh) => has(gh.index)).length;
       g.fillStyle = SELECTED;
       g.textAlign = "left";
-      if (count) g.fillText(chosen.length === 1 ? chosen[0]!.text : `${count} points selected`, fs * 0.5, fs * 1.3);
+      // Select All on a dot, bar or pie chart says nothing at the top (checked on a real CX II CAS).
+      if (count && !(counts && sel === "all")) g.fillText(chosen.length === 1 ? chosen[0]!.text : `${count} points selected`, fs * 0.5, fs * 1.3);
       logical();
     }
 
@@ -942,7 +1258,7 @@ export function DataStatsApp({
     };
     if (reg) {
       curve(equationFn(reg.eqn), "#1f4fd8");
-      labels.push({ text: `y = ${reg.eqn.replace(/(-?\d+\.\d{5,})/g, (n) => shown(Number(n), page.digits)).replace(/\*/g, "·").replace(/\+[-−]/g, "−")}`, colour: "#1f4fd8" });
+      labels.push({ text: equationLabel(reg.eqn, page.digits), colour: "#1f4fd8" });
       if (page.diagnostics && reg.r2 !== undefined) labels.push({ text: `r² = ${shown(reg.r2, page.digits)}`, colour: "#1f4fd8" });
     }
     if (page.movable?.vx !== undefined) {
@@ -961,7 +1277,8 @@ export function DataStatsApp({
     } else if (page.movable) {
       const { m, b } = page.movable;
       curve((x) => m * x + b, "#555");
-      labels.push({ text: `y = ${shown(m, page.digits)}·x ${b < 0 ? "−" : "+"} ${shown(Math.abs(b), page.digits)}`, colour: "#555" });
+      // Named as the handheld defines it, m1(x):=1.14583·x−3.8125, the intercept left off at 0 (checked on a real CX II CAS).
+      labels.push({ text: `m1(x):=${labelNumber(m, page.digits)}·x${b ? `${b < 0 ? "−" : "+"}${labelNumber(Math.abs(b), page.digits)}` : ""}`, colour: "#555" });
     }
     if (extra.shade) {
       let drawn = false;
@@ -986,7 +1303,8 @@ export function DataStatsApp({
       g.beginPath();
       f.forEach(([x, y], j) => (j && Number.isFinite(y) ? g.lineTo(X(x), Y(y)) : g.moveTo(X(x), Y(y))));
       g.stroke();
-      labels.push({ text: `f(x) = ${page.functions?.[i]}`, colour: FN });
+      // f1, f2 … as the handheld names them: f1(x):=x+2 (checked on a real CX II CAS).
+      labels.push({ text: `f${i + 1}(x):=${page.functions?.[i]}`, colour: FN });
     });
     for (const v of extra.values) {
       g.strokeStyle = "#1e8c2f";
@@ -1012,13 +1330,17 @@ export function DataStatsApp({
           g.fillRect(X(x), Math.min(Y(f(x)), Y(f(x) + r)), side, side);
           g.strokeRect(X(x), Math.min(Y(f(x)), Y(f(x) + r)), side, side);
         }
-        labels.push({ text: `Sum of squares = ${shown(sum, page.digits)}`, colour: "#8a5cc2" });
+        labels.push({ text: `Sum of squares = ${labelNumber(sum, page.digits)}`, colour: "#8a5cc2" });
       }
       if (residualPlot) {
         const top = plotH + fs * 0.4;
         const h = size.h - top - fs * 0.3;
-        const big = Math.max(...resid.map(([, r]) => Math.abs(r)), 1e-9) * 1.15;
-        const RY = (r: number) => top + h / 2 - (r / big) * (h / 2);
+        // The residuals' own scale, their range with a tenth of it either side, as the handheld scales its residual
+        // plot, with the line at 0 always in view (checked on a real CX II CAS).
+        const rs = resid.map(([, r]) => r);
+        const [rlo, rhi] = [Math.min(0, ...rs), Math.max(0, ...rs)];
+        const pad = (rhi - rlo || 1) * 0.1;
+        const RY = (r: number) => top + ((rhi + pad - r) / (rhi - rlo + 2 * pad)) * h;
         g.strokeStyle = palette.casInk;
         g.lineWidth = 1;
         g.beginPath();
@@ -1032,9 +1354,18 @@ export function DataStatsApp({
         g.stroke();
         g.fillStyle = PLOT;
         for (const [x, r] of resid) dot(X(x), RY(r));
+        // Its scale's numbers down the left, and its name, Residual, written up the side as the handheld's.
         g.fillStyle = palette.casLabel;
         g.textAlign = "left";
-        g.fillText(`residual (±${shown(big, page.digits)})`, fs * 0.3, top + fs * 0.9);
+        const rt = ticks(rlo - pad, rhi + pad, 2);
+        const places = Math.max(1, -Math.floor(Math.log10((rt[1] ?? 1) - (rt[0] ?? 0)) + 1e-9));
+        for (const t of rt) if (RY(t) > top + fs * 0.5 && RY(t) < size.h - fs * 0.2) g.fillText(t.toFixed(places).replace("-", "−"), fs * 1.4, RY(t) + fs * 0.35);
+        g.save();
+        g.translate(fs * 0.9, top + h / 2);
+        g.rotate(-Math.PI / 2);
+        g.textAlign = "center";
+        g.fillText("Residual", 0, 0);
+        g.restore();
       }
     }
 
@@ -1065,7 +1396,7 @@ export function DataStatsApp({
     drawTrace();
     drawTexts();
     // eslint-disable-next-line react-hooks/exhaustive-deps -- onSay only reports; it needn't redraw
-  }, [size, w, page, plot, counts, cats, badSummary, both, values, xs, ys, pts, one, reg, extra, against, resid, residualPlot, vertical, bands, edges, curves, expanded, nums, raw.split, summary, fs, picture]);
+  }, [size, w, page, plot, counts, cats, badSummary, both, values, xs, ys, pts, one, reg, extra, against, resid, residualPlot, vertical, bands, edges, curves, expanded, nums, splitBy, by, summary, fs, picture, captionOf, captionVals, catSplit, catColour, shownBins]);
 
   // A trace that's ended starts its readout afresh next time.
   useEffect(() => {
@@ -1075,7 +1406,9 @@ export function DataStatsApp({
   // The axis the counts run along names what they measure (Frequency, z-Quantile …), or the summary list.
   const countTitle = one && !summary ? yAxisTitle({ ...page, plot }) : undefined;
   const axisLabel = (axis: "x" | "y") => {
-    const name = axis === "x" ? (page.x ?? page.xSummary) : (page.y ?? page.ySummary);
+    const own = axis === "x" ? (page.x ?? page.xSummary) : (page.y ?? page.ySummary);
+    // Split categories are named with the list they're split by: "cs / gs", as on the handheld.
+    const name = own && catSplit && main === axis ? `${own} / ${page.split}` : own;
     // The axis the plot doesn't run along carries its title when there's no list on it.
     const countsAxis = (vertical ? "x" : "y") === axis;
     const title = countsAxis && main && !(axis === "x" ? page.x : page.y) ? countTitle : undefined;
@@ -1158,8 +1491,11 @@ export function DataStatsApp({
 
   const summaryNote = summary ? `, summary list ${summary}` : "";
   const ariaLabel = `Data and statistics: ${PLOT_NAMES[plot]}${main ? ` of ${main === "y" ? page.y : page.x}` : ""}${two ? ` against ${main === "y" ? page.x : page.y}` : ""}${summaryNote}${
-    bands ? `, split by ${page.split}` : ""
-  }${countTitle && main ? `, ${countTitle} on the ${vertical ? "x" : "y"}-axis` : ""}${counts ? `: ${counts.map((c) => `${c.name} ${shown(c.n, page.digits)}`).join(", ")}` : ""}`;
+    bands ? `, split by ${by ? (by === "x" ? page.x : page.y) : page.split}` : ""
+  }${countTitle && main ? `, ${countTitle} on the ${vertical ? "x" : "y"}-axis` : ""}${counts ? `: ${(vertical ? [...counts].reverse() : counts).map((c) => `${c.name} ${shown(c.n, page.digits)}`).join(", ")}` : ""}${
+    // The empty page's caption, which the canvas shows as "Caption: …".
+    captionOf !== undefined ? `, caption ${captionOf || "none"}` : ""
+  }`;
 
   return (
     <div className="absolute inset-0 flex flex-col bg-casScreen font-casui">
@@ -1170,6 +1506,7 @@ export function DataStatsApp({
           <canvas
             ref={canvas}
             className="absolute inset-0 h-full w-full"
+            role="img"
             aria-label={ariaLabel}
             onPointerDown={(e) => {
               const r = e.currentTarget.getBoundingClientRect();

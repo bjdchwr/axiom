@@ -65,6 +65,8 @@ export type MenuAction =
       title: string;
       /** A line of text under the title, before the fields (Conflict Detected's formula). */
       note?: string;
+      /** A line under the fields, before the buttons (Solve a System of Equations' "Enter variable names separated by commas"). */
+      foot?: string;
       /** More lines under the title, words or maths (a pack's dialog, extend.ts). */
       blocks?: ({ text: string } | { math: string })[];
       fields: WizardField[];
@@ -109,6 +111,11 @@ export type MenuItem = {
    * not built yet. Not shown on screen; the assistant reads it.
    */
   unavailable?: string;
+  /**
+   * A submenu drawn and reached as enabled even when everything in it is
+   * greyed, as the handheld's Select Variable is with only <none> in it.
+   */
+  live?: boolean;
 };
 
 export type Menu = MenuItem[];
@@ -132,7 +139,7 @@ export function isEnabled(item: MenuItem): boolean {
 
 /** Drawn greyed: an item with nothing to do, or a submenu whose items are all greyed (it still opens, as on the handheld). */
 export function looksOff(item: MenuItem): boolean {
-  return item.items ? item.items.every(looksOff) : !item.action;
+  return item.items ? !item.live && item.items.every(looksOff) : !item.action;
 }
 
 // Builders keep the data files short.

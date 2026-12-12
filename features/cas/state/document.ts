@@ -166,8 +166,11 @@ export type GraphsPage = {
   traceStep?: number;
   /** The window last set in Window Settings, which Zoom – User goes back to. */
   userWindow?: GraphWindow;
-  /** Zoom – Box (and Select ▸ Region): the crosshair, and the first corner once it's set. */
-  zoomBox?: { x: number; y: number; first?: { x: number; y: number }; select?: boolean };
+  /**
+   * Zoom – Box (and Select ▸ Region): the crosshair, and the first corner once it's set.
+   * With factor, Zoom – In (½) or Zoom – Out (2): each click zooms about the pointer by it.
+   */
+  zoomBox?: { x: number; y: number; first?: { x: number; y: number }; select?: boolean; factor?: number };
   /** Texts placed with Actions ▸ Text and Calculate. */
   texts?: GraphText[];
   /** What Select ▸ Region picked: marks and texts by index, which del deletes. */
@@ -212,12 +215,17 @@ export type GraphsPage = {
   traceErased?: number;
   /** The entry line: which f (or rel) it's editing, or null when hidden. */
   editing: number | null;
-  /** "rel", "par" or "de" while the entry line edits a relation, a parametric or a Diff Eq, else a function. */
-  entryKind?: "rel" | "par" | "de" | "seq" | "z" | "zp";
+  /** "rel", "par" or "de" while the entry line edits a relation, a parametric or a Diff Eq ("scatter": a scatter plot's x and y lists), else a function. */
+  entryKind?: "rel" | "par" | "de" | "seq" | "z" | "zp" | "scatter";
   edit: EditState;
   tool: Tool | null;
   marks: Mark[];
   table: boolean;
+  /** The split-screen table has the keys (and the menu is the table's), as it does once Ctrl+T opens it on the handheld. */
+  tableFocus?: boolean;
+  /** The split-screen table's first x and its step (Table ▸ Edit Table Settings), 0 and 1 unless set. */
+  tableStart?: number;
+  tableStep?: number;
   grid: "none" | "dot" | "line";
   axes: boolean;
 };
@@ -313,6 +321,8 @@ export type DataStatsPage = {
   regression?: string;
   /** The movable line: y = m·x + b, or with one list a vertical line at x = vx, as the handheld draws it then. */
   movable?: { m: number; b: number; lock?: boolean; vx?: number };
+  /** What Analyze added last, which Remove names and takes away first, as the handheld's selection does. */
+  lastAdded?: "regression" | "movable" | "functions" | "values";
   /** Analyze ▸ Residuals: squares from each point to the curve, and a plot of the residuals under the data. */
   residualSquares?: boolean;
   residualPlot?: boolean;
@@ -330,7 +340,7 @@ export type DataStatsPage = {
   ySummary?: string;
   /** Show All Labels: counts on every bar and slice. */
   labels?: boolean;
-  /** Unset is list order. */
+  /** Unset is Alpha Order, the handheld's own until another is picked. */
   sort?: CategoryOrder;
   /** Add X Summary List: the frequencies for a y list plotted up the y-axis. */
   xSummary?: string;
@@ -339,8 +349,12 @@ export type DataStatsPage = {
   /** Force Numeric or Force Categorical for each list. */
   forceX?: "num" | "cat";
   forceY?: "num" | "cat";
+  /** Set Caption: the list whose values the page scatters before a variable is added (unset: the problem's first list; empty: none, "Caption: <none>"). */
+  caption?: string;
   /** Split Categories by Variable: a categorical list that splits a numeric plot into one band per category. */
   split?: string;
+  /** Hide Legend (ctrl menu on a split chart): the split list's key put away. */
+  hideLegend?: boolean;
   /** Insert Text: notes on the plot, placed as fractions of its width and height. */
   texts?: { text: string; x: number; y: number }[];
   /**
@@ -393,7 +407,8 @@ export type NotesPage = { kind: "notes"; id: number; problem?: number; paras: No
  * far), the selected object, and whether the axes and grid show.
  */
 /** Graphs & Geometry Settings, as the dialog's fields left them (one dialog for both apps, as on the handheld). */
-export type GeoSettings = { digits?: string; graphAngle?: string; geoAngle?: string; hideLabels?: boolean; tooltips?: boolean; poi?: boolean; intAngles?: boolean; labelPoints?: boolean; analyticInPlane?: boolean };
+/** grid: a Geometry page's Settings ▸ Grid, kept for its analytic window (Plane Geometry draws none). */
+export type GeoSettings = { digits?: string; graphAngle?: string; geoAngle?: string; hideLabels?: boolean; tooltips?: boolean; poi?: boolean; intAngles?: boolean; labelPoints?: boolean; analyticInPlane?: boolean; grid?: "dot" | "line" };
 
 type GeoPt = { x: number; y: number };
 /**
@@ -408,6 +423,8 @@ export type GeoMode =
   | { kind: "calculate"; text?: number; expr?: string; names?: string[]; vars?: Record<string, string>; place?: GeoPt }
   | { kind: "redefine"; id?: string }
   | { kind: "conditions" }
+  /** Trace ▸ Geometry Trace with nothing selected: each object clicked starts (or stops) leaving a trace. */
+  | { kind: "trace" }
   | { kind: "mathdraw" }
   | { kind: "region" | "zoombox"; from?: GeoPt; to?: GeoPt }
   | { kind: "label"; id: string; text: string };
@@ -423,7 +440,7 @@ export type GeometryPage = {
   grid?: boolean;
   /** View ▸ Show Analytic Window: a framed window around the origin with numbered axes, where coordinates are read. */
   analytic?: boolean;
-  /** What's shown: the centre (cm) and the width across; unset is (0, 0) and 20 cm. */
+  /** What's shown: the centre (cm) and the width across; unset is (0, 0) and 32 cm. */
   view?: { x: number; y: number; w: number };
   /** Texts placed with Actions ▸ Text, at a point of the plane (cm). */
   texts?: GraphText[];
@@ -447,8 +464,13 @@ export type GeometryPage = {
   /** Insert Slider: variables the page's Calculate and conditions can use, shared with the problem. */
   sliders?: Slider[];
   gsettings?: GeoSettings;
-  /** Window Settings' view, for Zoom – User. */
+  /** Window Settings' view, for Zoom – User (pages from before Window Settings set the analytic window). */
   userView?: { x: number; y: number; w: number };
+  /**
+   * Window Settings: the analytic window's range, in its own units (unset: −10 to 10 across), which Show
+   * Analytic Window graphs in. The plane itself isn't moved by it, as on the handheld.
+   */
+  window?: GraphWindow;
   /** The imported card, written back unchanged on export while the page is unedited. */
   xml?: string;
 };

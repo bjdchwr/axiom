@@ -330,7 +330,7 @@ function measure(o: Extract<GeoObj, { kind: "measure" }>, out: Map<string, Shape
   const of = o.of.map((id) => out.get(id));
   if (of.some((s) => !s)) return undefined;
   const [s, u, v] = of as Shape[];
-  // Written to the settings' Display Digits (Float 3 unless changed), as the handheld writes 14.8 cm.
+  // Written to the settings' Display Digits (Float 4 unless changed), as the handheld writes 31.42 cm.
   const value = (n: number, unit: string, at: Pt): Extract<Shape, { t: "value" }> => ({ t: "value", value: n, text: `${geoFormat(n, env.digits)}${unit}`, at });
   // A length is written just off its segment (on the upper side), not over the line.
   const beside = (p: Pt, q: Pt): Pt => {

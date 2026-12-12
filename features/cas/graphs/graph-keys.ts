@@ -5,7 +5,7 @@ import { parse } from "../math/ast";
 import * as E from "../math/editor";
 import { astToRow, chars, rowToLinear } from "../math/tree";
 import type { GraphsPage } from "../state/document";
-import { autoScale, type AnalyzeKind, type TraceStop } from "./model";
+import { autoScale, zoomAbout, type AnalyzeKind, type TraceStop } from "./model";
 
 /**
  * The Graphs page's response to a key. Defining a function and finishing an
@@ -17,6 +17,8 @@ export type GraphEffect =
   | { parametric: { n: number; texts: string[]; polar?: boolean } }
   | { de: { n: number; texts: string[] } }
   | { sequence: { n: number; texts: string[] } }
+  /** A scatter plot's x and y lists, as typed. */
+  | { scatter: { n: number; texts: string[] } }
   | { surface: { n: number; text: string } }
   /** xp(n), yp(n), zp(n) as typed, and the 3D Plot Parameters' tmin, tmax, umin, umax. */
   | { psurface: { n: number; texts: string[]; range: string[] } }
@@ -124,6 +126,20 @@ export function openSequence(p: GraphsPage, n = nextSeq(p)): GraphsPage {
   return { ...p, editing: n, entryKind: "seq", parDraft: { field: 0, rows }, edit: E.setRow(rows[0]!), tool: null };
 }
 
+const nextScatter = (p: GraphsPage) => {
+  const used = new Set((p.scatters ?? []).map((sc) => sc.n));
+  let n = 1;
+  while (used.has(n)) n++;
+  return n;
+};
+
+/** Open the scatter plot entry line on s(n): its x list, then its y list, as the handheld's two-line entry (checked on a real CX II CAS). */
+export function openScatter(p: GraphsPage, n = nextScatter(p)): GraphsPage {
+  const sc = (p.scatters ?? []).find((x) => x.n === n);
+  const rows = [chars(sc?.x ?? ""), chars(sc?.y ?? "")];
+  return { ...p, editing: n, entryKind: "scatter", parDraft: { field: 0, rows }, edit: E.setRow(rows[0]!), tool: null };
+}
+
 const nextDE = (p: GraphsPage) => Math.max(0, ...(p.des ?? []).map((d) => d.n)) + 1;
 
 /** A Diff Eq's y: its own, or the lowest the page's parametric curves and other Diff Eqs leave free (y-names are shared). */
@@ -172,7 +188,9 @@ export function graphKey(
   const visible = p.functions.filter((f) => !f.hidden).map((f) => f.n);
   const step = p.traceStep ?? (p.window.xmax - p.window.xmin) / 100;
 
-  if (key.k === "table") return done({ table: !p.table });
+  // Ctrl+T: the table opens with the keys, as on the handheld; closing it gives them back to the graph.
+  if (key.k === "table") return done({ table: !p.table, tableFocus: !p.table });
+  if (p.table && p.tableFocus) return { page: tableKey(p, key), effect: null };
 
   if (p.zoomBox) return { page: zoomBoxKey(p, key), effect: null };
   if (p.mathDraw && key.k === "esc") return done({ mathDraw: undefined });
@@ -240,7 +258,7 @@ export function graphKey(
     }
   }
 
-  if (p.editing !== null && (p.entryKind === "par" || p.entryKind === "de" || p.entryKind === "seq" || p.entryKind === "zp") && p.parDraft) {
+  if (p.editing !== null && (p.entryKind === "par" || p.entryKind === "de" || p.entryKind === "seq" || p.entryKind === "zp" || p.entryKind === "scatter") && p.parDraft) {
     const field = p.parDraft.field;
     // The 3D parametric entry's … button: Enter opens 3D Plot Parameters; it takes no typing.
     if (p.entryKind === "zp" && field === 3 && key.k !== "tab" && key.k !== "up" && key.k !== "down" && key.k !== "esc")
@@ -269,6 +287,10 @@ export function graphKey(
         if (p.entryKind === "zp") {
           if (texts.slice(0, 3).some((t) => !t)) return done({ editing: null, parDraft: undefined });
           return done({ editing: null, parDraft: undefined }, { psurface: { n: p.editing, texts: texts.slice(0, 3), range: p.parDraft.range ?? PLOT_PARAMS } });
+        }
+        if (p.entryKind === "scatter") {
+          if (!texts[0] || !texts[1]) return done({ editing: null, parDraft: undefined });
+          return done({ editing: null, parDraft: undefined }, { scatter: { n: p.editing, texts } });
         }
         if (p.entryKind === "seq") {
           if (!texts[0]) return done({ editing: null, parDraft: undefined });
@@ -391,10 +413,25 @@ export function startZoomBox(p: GraphsPage): GraphsPage {
   return { ...p, tool: null, editing: null, zoomBox: { x: (w.xmin + w.xmax) / 2, y: (w.ymin + w.ymax) / 2 } };
 }
 
-/** A corner of the box set at (x, y): the first, or the second, which zooms to the box. */
+/**
+ * Zoom – In and Zoom – Out: the pointer starts in the middle and asks for the
+ * centre; each click zooms about it by half or by two, and the tool stays until
+ * esc, as the handheld's does (checked on a real CX II CAS).
+ */
+export function startZoomAt(p: GraphsPage, factor: number): GraphsPage {
+  const s = startZoomBox(p);
+  return { ...s, zoomBox: { ...s.zoomBox!, factor } };
+}
+
+/** A corner of the box set at (x, y): the first, or the second, which zooms to the box. Zoom – In/Out zoom about (x, y). */
 export function zoomBoxAt(p: GraphsPage, x: number, y: number): GraphsPage {
   const b = p.zoomBox;
   if (!b) return p;
+  if (b.factor) {
+    const window = zoomAbout(p.window, x, y, b.factor);
+    // The window Zoom – In or Out leaves is the one Zoom – User goes back to (checked on a real CX II CAS).
+    return { ...p, window, userWindow: window, zoomBox: { ...b, x: (window.xmin + window.xmax) / 2, y: (window.ymin + window.ymax) / 2 } };
+  }
   if (!b.first) return { ...p, zoomBox: { ...b, x, y, first: { x, y } } };
   const [xmin, xmax] = [Math.min(b.first.x, x), Math.max(b.first.x, x)];
   const [ymin, ymax] = [Math.min(b.first.y, y), Math.max(b.first.y, y)];
@@ -407,7 +444,8 @@ export function zoomBoxAt(p: GraphsPage, x: number, y: number): GraphsPage {
   }
   // A box with no width or height leaves the window as it was.
   if (xmax - xmin < 1e-9 || ymax - ymin < 1e-9) return { ...p, zoomBox: undefined };
-  return { ...p, zoomBox: undefined, window: { xmin, xmax, ymin, ymax, xscl: autoScale(xmin, xmax), yscl: autoScale(ymin, ymax) } };
+  const window = { xmin, xmax, ymin, ymax, xscl: autoScale(xmin, xmax), yscl: autoScale(ymin, ymax, "y") };
+  return { ...p, zoomBox: undefined, window, userWindow: window };
 }
 
 /** Zoom – Box's keys: the arrows move the crosshair a fiftieth of the window, Enter sets a corner, esc cancels. */
@@ -502,4 +540,19 @@ export function startTool(p: GraphsPage, id: string): GraphsPage {
   // With more than one graph, ask which one first.
   const stage = p.functions.filter((f) => !f.hidden).length > 1 ? "graph" : "lower";
   return { ...p, editing: null, tool: { kind: "bounds", type, fn, stage, x: left } };
+}
+
+/**
+ * A key while the split-screen table has the keys: ▲ ▼ scroll it a step at
+ * a time (the rows above x = 0 too, as the handheld's table scrolls back);
+ * the graph beside it takes nothing until the focus goes back to it.
+ */
+export function tableKey(p: GraphsPage, key: Key): GraphsPage {
+  const step = p.tableStep ?? 1;
+  const start = p.tableStart ?? 0;
+  if (key.k === "down") return { ...p, tableStart: Number((start + step).toPrecision(12)) };
+  if (key.k === "up") return { ...p, tableStart: Number((start - step).toPrecision(12)) };
+  // Esc hands the keys back to the graph, the table staying open (Ctrl+Tab does the same).
+  if (key.k === "esc") return { ...p, tableFocus: false };
+  return p;
 }

@@ -158,7 +158,8 @@ const stacked = (top: string, below: string) => (
 const NAV_LEFT: Spec[] = [
   key("esc", "esc", { k: "esc" }, { kbd: "Esc" }),
   key(<ScratchpadIcon />, "Scratchpad", { k: "scratchpad" }, { alt: "save", ctrl: { k: "save" }, kbd: "Save: Ctrl S" }),
-  key("tab", "tab", { k: "tab" }, { kbd: "Tab" }),
+  // ctrl tab moves between the apps of a split page (a Graphs page and its table), as on the handheld.
+  key("tab", "tab", { k: "tab" }, { ctrl: { k: "switchApp" }, kbd: "Tab" }),
 ];
 
 const NAV_RIGHT: Spec[] = [

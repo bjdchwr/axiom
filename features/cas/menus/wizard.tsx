@@ -207,6 +207,7 @@ export function WizardDialog({
                   }}
                   className={cn(
                     "col-span-2 flex items-center gap-[1.4cqw] justify-self-start border-[0.4cqw] p-[0.6cqw] text-casLabel",
+                    f.disabled && "pointer-events-none opacity-45",
                     i === state.focus ? "border-casSelect" : "border-transparent",
                   "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus/60 hover:opacity-90 active:opacity-80 disabled:opacity-50 disabled:pointer-events-none")}
                 >
@@ -264,6 +265,7 @@ export function WizardDialog({
           </div>
           <ScrollBar target={fields} />
           </div>
+          {state.wizard.foot && <div className="px-[2cqw] pt-[1.8cqw] text-casLabel">{state.wizard.foot}</div>}
           <div className="flex justify-end gap-[2cqw] px-[2cqw] pb-[2cqw] pt-[2.4cqw]">
             {wizardButtons(state).map((label, i) => (
               <button
