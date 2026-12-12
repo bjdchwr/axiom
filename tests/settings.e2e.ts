@@ -61,6 +61,24 @@ describe("settings", () => {
     await expect(screen.getByRole("status")).toHaveText("sin(100). Result: 1");
   });
 
+  // Giac works limits in radians only; in Degree mode the handheld's sin(x)/x → π/180.
+  test("works limit(sin(x)/x,x,0) out as π/180 after Angle is Degree", async ({ app, screen }) => {
+    await openCalculator(app, screen);
+    const calculator = screen.getByRole("application", "CAS calculator");
+    await calculator.press("Control+k");
+    await screen.getByRole("menuitem", /^7 Settings & Status/).tap();
+    await screen.getByRole("menuitem", /^2 Document Settings/).tap();
+    const settings = screen.getByRole("dialog", "Document Settings");
+    await settings.getByRole("button", "Radian").tap();
+    await screen.getByRole("listbox", "Angle").getByRole("option", "Degree").tap();
+    await settings.getByRole("button", "OK").tap();
+
+    for (const k of "limit(sin(x)/x,x,0)") await calculator.press(k);
+    await calculator.press("Enter");
+
+    await expect(screen.getByRole("status")).toHaveText("limit(sin(x)/x,x,0). Result: π/180");
+  });
+
   test("shows 1_m in feet after Unit System is Eng/US", async ({ app, screen }) => {
     await openCalculator(app, screen);
     const calculator = screen.getByRole("application", "CAS calculator");
@@ -75,6 +93,28 @@ describe("settings", () => {
     for (const k of ["1", "_", "m", "Enter"]) await calculator.press(k);
 
     await expect(screen.getByRole("status")).toHaveText("1_m. Result: 3.28084*_ft");
+  });
+
+  // Exact mode works a decimal stored before it was switched on as a fraction too, as the handheld does.
+  test("solves with a function's stored 4.5 as 9/2 after Calculation Mode is Exact", async ({ app, screen }) => {
+    await openCalculator(app, screen);
+    const calculator = screen.getByRole("application", "CAS calculator");
+    await calculator.pressSequentially("Define f(x)=a*(x-25)^2");
+    await calculator.press("ArrowRight");
+    await calculator.pressSequentially("+4.5");
+    await calculator.press("Enter");
+    await calculator.press("Control+k");
+    await screen.getByRole("menuitem", /^7 Settings & Status/).tap();
+    await screen.getByRole("menuitem", /^2 Document Settings/).tap();
+    const settings = screen.getByRole("dialog", "Document Settings");
+    await settings.getByRole("button", "Auto").tap();
+    await screen.getByRole("listbox", "Calculation Mode").getByRole("option", "Exact").tap();
+    await settings.getByRole("button", "OK").tap();
+
+    await calculator.pressSequentially("solve(f(50)=0,a)");
+    await calculator.press("Enter");
+
+    await expect(screen.getByRole("status")).toHaveText("solve(f(50)=0,a). Result: a=-9/1250");
   });
 
   // The first visit on a phone asks which keypad (screen/keypad-choice.tsx); ?welcome asks on any device.

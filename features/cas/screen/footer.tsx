@@ -11,6 +11,7 @@
  * Report a bug opens a new bug report there with the details already in it
  * (bugReportUrl).
  */
+import { cn } from "@/shared/lib/utils";
 import { Bug, MessageSquarePlus, ShieldCheck } from "lucide-react";
 import { privacyHref } from "@/src/route";
 import { PTT } from "../state/ptt";
@@ -31,9 +32,9 @@ const LINK =
   "flex items-center gap-1.5 rounded-md underline-offset-4 transition-colors hover:text-ink hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus active:opacity-80 aria-disabled:opacity-50 aria-disabled:pointer-events-none motion-reduce:transition-none";
 
 /** `app` is the active page's app, for a bug report. */
-export function Footer({ app }: { app: string }) {
+export function Footer({ app, className }: { app: string; className?: string }) {
   return (
-    <footer className="mt-6 flex w-full flex-col gap-2 px-1 text-[12px] text-ink/60">
+    <footer className={cn("mt-6 flex w-full flex-col gap-2 px-1 text-[12px] text-ink/60", className)}>
       <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
         <span className="flex items-center gap-2">
           <img src="icon.svg" alt="" width={16} height={16} className="size-4 rounded-[4px] opacity-80" />

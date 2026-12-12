@@ -2,8 +2,8 @@
 /**
  * A release's hero for What's new: a grid of tiles round a big wordmark, each tile one
  * thing the release brings, drawn from real pieces of the app. Writes
- * assets/changelog/<version>.png (2400 × 1500); the release's first line in CHANGELOG.md
- * names it. Each release rewrites the captures and the layout below for its own features
+ * assets/changelog/v<version>/hero.png (2400 × 1500), in the folder that holds the release's
+ * other pictures; the release's first line in CHANGELOG.md names it. Each release rewrites the captures and the layout below for its own features
  * (0.4.0's, the calculator's, are in git history).
  *
  * 0.4.1 is the feedback board. Run `npm run dev` and `npm run feedback:dev` on an empty
@@ -25,9 +25,10 @@ const URL = process.env.AXIOM_DEV_URL ?? "http://localhost:5173";
 const FEEDBACK = process.env.FEEDBACK_URL ?? "http://localhost:5175";
 const AGENT_TOKEN = process.env.FEEDBACK_AGENT_TOKEN ?? "hero-agent-token-0123456789";
 const TMP = "/tmp/axiom-hero";
-const OUT = `assets/changelog/${VERSION}.png`;
+const DIR = `assets/changelog/v${VERSION}`;
+const OUT = `${DIR}/hero.png`;
 mkdirSync(TMP, { recursive: true });
-mkdirSync("assets/changelog", { recursive: true });
+mkdirSync(DIR, { recursive: true });
 
 const browser = await chromium.launch();
 const context = await browser.newContext({ viewport: { width: 1280, height: 800 }, deviceScaleFactor: 2, serviceWorkers: "block", colorScheme: "dark" });
@@ -64,9 +65,9 @@ const shot = async (locator, name) => {
   console.log(`captured ${name}`);
 };
 const screen = () => page.locator(".aspect-4\\/3.bg-casScreen").first();
+// An installed add-on, opened from its icon in the header.
 const addonsMenu = async (item) => {
-  await page.locator('button[aria-label="Add-ons"]').first().click();
-  await page.getByRole("menuitem", { name: item }).first().click();
+  await page.getByRole("button", { name: item, exact: true }).first().click();
 };
 
 // ── The sample board ─────────────────────────────────────────────────────────

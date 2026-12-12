@@ -56,7 +56,9 @@ export type BinOp =
   /** Several commands on one line, run in turn: 1→a:2→b:a+b. */
   | ":"
   /** Polar form, r∠θ. */
-  | "∠";
+  | "∠"
+  /** Side by side, nothing between: an answer's degrees, minutes and seconds, 25°42'(360/7)" (▶DMS). */
+  | "";
 
 export class ParseError extends Error {}
 
@@ -324,6 +326,21 @@ export function tokenize(src: string, asTyped = false): Tok[] {
       i += 2;
       space = false;
       continue;
+    }
+    // Degrees, minutes and seconds, 12°30'15": one angle, (12+30/60+15/3600)°, as on the
+    // handheld (12°30' is 25/2 in Degree mode, 5·π/72 in Radian), not 12° times 30's derivative.
+    const last = out[out.length - 1];
+    if (c === "°" && last?.t === "num") {
+      const dms = /^°\s*(\d+(?:\.\d*)?|\.\d+)\s*['′](?:\s*(\d+(?:\.\d*)?|\.\d+)\s*(?:"|″|''|′′))?/.exec(chars.slice(i).join(""));
+      if (dms) {
+        const op = (v: string): Tok => ({ t: "op", v, space: false });
+        out.splice(out.length - 1, 1, op("("), last, op("+"), { t: "num", v: dms[1]! }, op("/"), { t: "num", v: "60" });
+        if (dms[2]) out.push(op("+"), { t: "num", v: dms[2] }, op("/"), { t: "num", v: "3600" });
+        out.push(op(")"), op("°"));
+        i += Array.from(dms[0]).length;
+        space = false;
+        continue;
+      }
     }
     const ONE: Record<string, string> = { "−": "-", "·": "*", "×": "*", "÷": "/", "–": "-" };
     out.push({ t: "op", v: ONE[c] ?? c, space });
