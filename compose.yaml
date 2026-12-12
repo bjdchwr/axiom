@@ -2,6 +2,9 @@ services:
   axiom:
     build: .
     image: axiom:latest
+    # Rebuild from the Dockerfile on every deploy. axiom:latest is only ever built here,
+    # so without this Portainer's redeploy keeps the old image, and pulling it fails.
+    pull_policy: build
     container_name: axiom
     ports:
       - "8080:80"
