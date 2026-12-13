@@ -60,4 +60,19 @@ describe("notes maths boxes", () => {
 
     await expect.poll(() => browser.evaluate(firstBox), { timeout: 20000 }).toMatchObject({ text: "2/6", stackedIn: 1, stackedOut: 1 });
   });
+
+  test("Math Actions ▸ Try to Factor puts factor(12) in place of a box's 12, from the keys", async ({ app, screen, browser }) => {
+    await app.open("/");
+    const notes = await openMathBox(screen);
+    await notes.press("1");
+    await notes.press("2");
+
+    await notes.press("Shift+F10");
+    await screen.getByRole("menuitem", /Math Actions$/).waitFor();
+    await notes.press("ArrowRight");
+    await screen.getByRole("menuitem", /Try to Factor$/).waitFor();
+    await notes.press("Enter");
+
+    await expect.poll(() => browser.evaluate(firstBox)).toMatchObject({ text: "factor(12)" });
+  });
 });

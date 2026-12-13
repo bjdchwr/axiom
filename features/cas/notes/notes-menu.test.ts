@@ -64,4 +64,11 @@ describe("the Notes menus, as checked on a real CX II CAS", () => {
     // An integer's Try to Factor asks nothing, so it has no "...", as checked on a real CX II CAS.
     expect(box[1]!.items?.map((i) => i.label)).toEqual(["Try to Factor"]);
   });
+
+  it("leads a maths box's ctrl menu with Math Actions for its expression, and Graph for a relation", () => {
+    const here = { inBox: true, selection: false, warning: false, inactive: false, variables: [], clip: false };
+    expect(labels(notesContextMenu({ ...here, math: "x^2-1" })).slice(0, 4)).toEqual(["Show Warning Info [g]", "Math Actions", "Cut [g]", "Copy [g]"]);
+    expect(labels(notesContextMenu({ ...here, math: "y=x^2" })).slice(0, 3)).toEqual(["Show Warning Info [g]", "Graph", "Math Actions"]);
+    expect(labels(notesContextMenu({ ...here, math: "1.5" })).slice(0, 2)).toEqual(["Show Warning Info [g]", "Cut [g]"]);
+  });
 });

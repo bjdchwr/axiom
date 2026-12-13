@@ -4,7 +4,7 @@
  * Templates, Insert, Format, Math Box Options and Calculations (the
  * Calculator's commands, typed into the current maths box).
  */
-import { calculatorMenu, mathActions, selectVariable } from "../menus/calculator-menu";
+import { calculatorMenu, mathActions, mathMenu, selectVariable } from "../menus/calculator-menu";
 import { PALETTE } from "../lists/lists-menu";
 import { app, na, off, rule, sub, type Menu, type MenuAction, type MenuItem } from "../menus/types";
 import type { NotesPage } from "../state/document";
@@ -113,6 +113,8 @@ export type NotesContext = {
   error?: boolean;
   /** The selected text, for Math Actions on part of a box. */
   selected?: string;
+  /** The box's input, for Math Actions on the whole box. */
+  math?: string;
   /** Something has been cut or copied: Paste is greyed until then, as on the handheld. */
   clip?: boolean;
 };
@@ -146,8 +148,7 @@ export function notesContextMenu(c: NotesContext): Menu {
     const math = mathActions(c.selected ?? "");
     return [
       warning,
-      // Math Actions here aren't built yet: what they offer, greyed.
-      ...(math ? [rule(sub("Math Actions", math.map((m) => off(m.label))))] : []),
+      ...(math ? [rule(sub("Math Actions", math))] : []),
       rule(app("Cut", "editCut")),
       app("Copy", "editCopy"),
       paste,
@@ -161,9 +162,12 @@ export function notesContextMenu(c: NotesContext): Menu {
   // Text selected (checked on a real CX II CAS): editing, formatting and Convert to Math Box, nothing else.
   if (!c.inBox && c.selection)
     return [app("Cut", "editCut"), app("Copy", "editCopy"), paste, app("Delete", "editDelete"), rule(formatText()), colour(), rule(app("Convert to Math Box", "notes:convert"))];
-  if (c.inBox)
+  if (c.inBox) {
+    // Checked on a real CX II CAS: Math Actions for the box's expression after the warning, and Graph before it for a relation in x and y.
+    const math = mathMenu(c.math ?? "");
     return [
       warning,
+      ...(math ? [...(math.graph ? [app("Graph", "mathGraph")] : []), sub("Math Actions", math.items)] : []),
       rule(sel("Cut", "editCut")),
       sel("Copy", "editCopy"),
       paste,
@@ -174,6 +178,7 @@ export function notesContextMenu(c: NotesContext): Menu {
       rule(app("Math Box Attributes...", "notes:attrs")),
       rule(actions),
     ];
+  }
   return [
     sel("Cut", "editCut"),
     sel("Copy", "editCopy"),

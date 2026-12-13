@@ -3537,10 +3537,11 @@ export function CasApp() {
   /**
    * ctrl menu ▸ Math Actions: the command takes the place of the expression it
    * acts on, not yet run, as the handheld writes it: the entry line (from a
-   * history entry too).
+   * history entry too), or the Notes maths box.
    */
   const mathAction = useCallback(
     (command: string) => {
+      if (page?.kind === "notes") return notesApi.current?.replaceMath(command);
       setCalc((p) => ({ ...p, edit: mathActionEdit(command), sel: null }));
     },
     [page?.kind, setCalc],
@@ -3556,7 +3557,7 @@ export function CasApp() {
     if (!e || !page) return;
     const h = page.kind === "calculator" && page.sel ? page.history[page.sel.entry] : undefined;
     const text =
-      page.kind === "calculator" ? (page.sel === null ? rowToLinear(page.edit.row) : ((page.sel.part === "output" ? h?.outputText : h?.inputText) ?? "")) : "";
+      page.kind === "calculator" ? (page.sel === null ? rowToLinear(page.edit.row) : ((page.sel.part === "output" ? h?.outputText : h?.inputText) ?? "")) : page.kind === "notes" ? (notesApi.current?.context().math ?? "") : "";
     let ast: Ast;
     try {
       ast = parse(text);

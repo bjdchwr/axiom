@@ -12,7 +12,7 @@ import { SliderMenu } from "../graphs/graphs-app";
 import { SliderView } from "../graphs/sliders";
 import { keyFromEvent, type Key } from "../keys";
 import type { Cursor } from "../math/cursor";
-import { editorKey, insertTemplate, insertText, keyOnSelection, moveLeft, moveVertical, selectBetween, selection, selectionText, type EditState } from "../math/editor";
+import { editorKey, insertRow, insertTemplate, insertText, keyOnSelection, moveLeft, moveVertical, selectBetween, selection, selectionText, type EditState } from "../math/editor";
 import { MATH_FAMILIES } from "../math/font";
 import { MathView } from "../math/render";
 import { rowToLinear } from "../math/tree";
@@ -38,7 +38,9 @@ export type NotesApi = {
   /** Format text…'s panel is open: Esc closes it rather than leaving the page. */
   panelOpen(): boolean;
   /** Where the caret is, for the ctrl menu: in a maths box (and what it holds), and whether text is selected. */
-  context(): { inBox: boolean; selection: boolean; warning: boolean; inactive: boolean; error: boolean; selected: string };
+  context(): { inBox: boolean; selection: boolean; warning: boolean; inactive: boolean; error: boolean; selected: string; math: string };
+  /** ctrl menu ▸ Math Actions: the command in place of the box's input (or of the selected part of it), not yet evaluated, as the handheld writes it. */
+  replaceMath(command: string): void;
   /** The assistant's pointing: the caret into maths box `box` (from 1), or `text` selected; an error, or null. */
   select(where: { box?: number; text?: string }): string | null;
   /** The current maths box's attributes, for the Math Box Attributes dialog (null outside a box). */
@@ -821,7 +823,15 @@ export function NotesApp({
       const box = at?.closest<HTMLElement>("[data-math]") ?? null;
       const error = box?.querySelector<HTMLElement>("[data-out]")?.dataset.error !== undefined;
       const selected = r && !r.collapsed ? r.toString().replace(/​/g, "") : "";
-      return { inBox: Boolean(box), selection: Boolean(r && !r.collapsed), warning: Boolean(box?.dataset.warn), inactive: box?.dataset.inactive !== undefined, error: Boolean(box) && error, selected };
+      return { inBox: Boolean(box), selection: Boolean(r && !r.collapsed), warning: Boolean(box?.dataset.warn), inactive: box?.dataset.inactive !== undefined, error: Boolean(box) && error, selected, math: box ? rowToLinear(editOf(box).row) : "" };
+    },
+    replaceMath(command) {
+      restore();
+      const box = boxAtCaret();
+      if (!box) return;
+      const s = editOf(box);
+      const row = shownInput(command, false);
+      setEdit(box, selection(s) ? insertRow(keyOnSelection(s, { k: "backspace" }).edit, row) : { row, cursor: { path: [], index: row.length } });
     },
     removeSlider(name) {
       const hole = el.current?.querySelector<HTMLElement>(`[data-slider="${CSS.escape(name)}"]`);
