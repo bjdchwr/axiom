@@ -137,6 +137,21 @@ describe("Notes to TI", () => {
     expect(x).not.toContain("<full>");
   });
 
+  it("writes a box not yet evaluated in black with the templates it was typed with, and reads it back as typed", () => {
+    const paras: NotesRun[][] = [[{ math: "(1)/(2)-x^(2)+√(8)" }, " ", { math: "1/2+x" }, " ", { math: "2/6", out: "1/3" }], [{ math: "[[1,2,3][,,]]" }]];
+    const x = fieldsOf(notesCardFields({ paras })).fmtxt!;
+    // Stacked, raised and under a root on the handheld; the minus after the fraction still subtracts.
+    expect(x).toContain('<node name="0fraction" id0="1">((<node name="0el" id0="1"><leaf name="0text" np="1" id0="1" pp0="1">1</leaf></node>)/(');
+    expect(x).toContain('pp0="2">-x</leaf><node name="0power"');
+    expect(x).toContain('<node name="0sqrt"');
+    expect(x).toContain('<node name="0matrix" id0="1" data="3">[[<node name="0el" id0="1"><leaf name="0text" np="1" id0="1" pp0="1">1</leaf></node>,');
+    // Typed on one line, it stays on one line; evaluated, it goes as its text in blue (TI lays it out again).
+    expect(x).toContain('pp0="5">1/2+x</leaf>');
+    expect(x).toMatch(/entryIndex="1"[^>]*tc="1"[^>]*fn0="TI-Nspire"/);
+    expect(x).toContain('tc="254"');
+    expect(readNotesCard(fieldsOf(notesCardFields({ paras }))).paras).toEqual(paras);
+  });
+
   it("reads CSS colours", () => {
     expect(colourNumber("#f00")).toBe(0xff0000);
     expect(colourNumber("rgb(0, 128, 0)")).toBe(0x008000);

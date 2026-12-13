@@ -49,7 +49,7 @@ export const outsideQuotes = (s: string, fn: (t: string) => string) =>
     .join("");
 
 /** What a minus after this character (or word) is: a negation after an operator, a bracket or nothing. */
-const BEFORE_NEGATION = new Set([..."([{,=≠<>≤≥+-−*/^→:|∠·×÷", "and", "or", "xor", "not"]);
+const BEFORE_NEGATION = new Set([..."([{,=≠<>≤≥+-−*/^→:|∠·×÷&", "and", "or", "xor", "not"]);
 
 /** Each "-" that negates rather than subtracts, as "−". */
 function negations(t: string): string {

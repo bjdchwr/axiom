@@ -329,17 +329,18 @@ describe("geometryCard", () => {
     expect(g.view.w).toBe(32);
   });
 
-  it("writes the view's zoom as the handheld's scale, the screen's top-left corner where it shows", () => {
+  it("writes the view's zoom exactly as the handheld's rscl, the screen's top-left corner where it shows", () => {
     const card = geometryCard(geo([], { view: { x: 0, y: 0, w: 16 } }));
-    expect(card).toContain("<gg:scle>2</gg:scle>");
+    expect(card).toContain("<gg:scle>1</gg:scle><gg:rscl>2</gg:rscl>");
     expect(card).toContain(`<gg:vpx>${ORIGIN.x - 8}</gg:vpx>`);
-    // Another zoom takes the nearer of the handheld's two, about the same centre.
-    const between = readGeoGrapher(rawObjects(geometryCard(geo([], { view: { x: 3, y: 1, w: 20 } }))));
-    expect(between.view.w).toBe(16);
-    expect(between.view.x).toBeCloseTo(3);
-    expect(between.view.y).toBeCloseTo(1);
-    expect(readGeoGrapher(rawObjects(geometryCard(geo([], { view: { x: 0, y: 0, w: 4 } })))).view.w).toBe(16);
-    expect(readGeoGrapher(rawObjects(geometryCard(geo([], { view: { x: 0, y: 0, w: 100 } })))).view.w).toBe(32);
+    // Any zoom, in or out, comes back as it was, about the same centre.
+    for (const view of [{ x: 3, y: 1, w: 20 }, { x: -2.5, y: 4, w: 4 }, { x: 10, y: -6, w: 100 }, { x: 0, y: 0, w: 1 }, { x: 0, y: 0, w: 500 }]) {
+      const back = readGeoGrapher(rawObjects(geometryCard(geo([], { view })))).view;
+      expect(back.w).toBeCloseTo(view.w, 9);
+      expect(back.x).toBeCloseTo(view.x, 9);
+      expect(back.y).toBeCloseTo(view.y, 9);
+    }
+    expect(geometryCard(geo([], { view: { x: 0, y: 0, w: 20 } }))).toContain("<gg:scle>1</gg:scle><gg:rscl>1.6</gg:rscl>");
   });
 
   it("counts what it can't link: a transferred point, coordinates, a point on a curve", () => {
@@ -451,11 +452,12 @@ describe("geometryCard", () => {
     expect(geometryRegion(undefined, 1)).toEqual({ w: 1, h: 1 });
     const view = { x: 2, y: -1, w: 32 };
     const card = geometryCard(geo([A], { view }), geometryRegion([side], 1));
-    // Half the screen across at the same scale: 16 cm wide, its top-left corner 8 cm left of the centre.
-    expect(card).toContain(`<gg:vpx>${ORIGIN.x + view.x - 8}</gg:vpx>`);
+    // The region shows the 32 cm Axiom does across half the screen: zoom 0.5, its top-left corner 16 cm left of the centre.
+    expect(card).toContain(`<gg:vpx>${ORIGIN.x + view.x - 16}</gg:vpx>`);
+    expect(card).toContain("<gg:rscl>0.5</gg:rscl>");
     const back = regionView(readGeoGrapher(rawObjects(card)).view, geometryRegion([side], 1));
     expect(back.x).toBeCloseTo(view.x);
     expect(back.y).toBeCloseTo(view.y);
-    expect(back.w).toBeCloseTo(16);
+    expect(back.w).toBeCloseTo(32);
   });
 });

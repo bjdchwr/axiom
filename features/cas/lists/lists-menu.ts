@@ -109,11 +109,14 @@ export const PALETTE: [string, string][] = [
   ["Dark Gray", "#555555"],
   ["Black", "#000000"],
 ];
+// Text Color has no None: a cell's text is Black unless it's given another (checked on a real CX II CAS).
 const COLOR = sub("Color", [
   off("Line Color"),
   sub("Fill Color", [...PALETTE.map(([name, hex]) => app(name, `listsColour:fill:${hex}`)), app("None", "listsColour:fill:")]),
-  sub("Text Color", [...PALETTE.map(([name, hex]) => app(name, `listsColour:text:${hex}`)), app("None", "listsColour:text:")]),
+  sub("Text Color", PALETTE.map(([name, hex]) => app(name, `listsColour:text:${hex}`))),
 ]);
+/** The name and formula cells: Color is there but nothing in it works, as on the handheld (checked on a real CX II CAS). */
+const HEADER_COLOR = sub("Color", [off("Line Color"), na("Fill Color", "pick a cell, row or column to colour"), na("Text Color", "pick a cell, row or column to colour")]);
 
 /** What the menus need to know about the page beyond the selection. */
 export type ListsMenuInfo = {
@@ -384,7 +387,7 @@ export function listsContextMenu(p: ListsPage, info: ListsMenuInfo = {}): Menu {
       rule(sub("Resize", RESIZE_ITEMS())),
       data[7]!,
       data[8]!,
-      COLOR,
+      HEADER_COLOR,
     ];
   // The formula (◆) row: its formula can be cut or copied once it has one, and the
   // palettes, Generate Sequence and Clear Data work on the column (checked on a real CX II CAS).
@@ -403,7 +406,7 @@ export function listsContextMenu(p: ListsPage, info: ListsMenuInfo = {}): Menu {
       rule(sub("Resize", RESIZE_ITEMS())),
       data[7]!,
       data[8]!,
-      COLOR,
+      HEADER_COLOR,
     ];
   }
   // An empty cell has nothing to cut or copy, as on the handheld.

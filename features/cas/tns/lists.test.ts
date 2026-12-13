@@ -11,6 +11,7 @@ import type { CasDocument, ListsPage } from "../state/document";
 import { decodeTns } from "./decode";
 import { exportTns } from "./export";
 import { columnList, readColumns, shownInMode, type RawColumn } from "./import";
+import { readTiColour } from "./lists-colour";
 
 const unesc = (s: string) => s.replace(/&quot;/g, '"').replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&amp;/g, "&");
 const tag = (xml: string, name: string) => {
@@ -220,15 +221,21 @@ describe("a Lists page from a .tns, written back as it came", () => {
 });
 
 describe("a Lists page's colours", () => {
-  it("writes the colour block a .tns brought back after the table, as TI keeps it", () => {
-    const color = '<tb:color xmlns:tb="urn:tabulator" version="2.0"><tb:columns>12AB00</tb:columns><tb:cells>AAAB/+==</tb:cells></tb:color>';
-    const xml = problem1({ title: "t", active: 0, pages: [sheet([{ cells: ["1"] }], { tiColor: color })] });
-    expect(xml).toContain(`</tb:table>${color}</wdgt>`);
+  const ZEROS = "0".repeat(52);
+  it("writes the page's colours after the table, as TI keeps them", () => {
+    const xml = problem1({ title: "t", active: 0, pages: [sheet([{ cells: ["1"] }], { styles: { "0:2": { fill: "#ff0000" } }, colStyles: { 2: { fill: "#ffff00" } } })] });
+    expect(xml).toMatch(/<\/tb:table><tb:color version="2\.0"><tb:columns>0000F0[0-9A-F]{46}<\/tb:columns><tb:cells>[A-Za-z0-9+/=]+<\/tb:cells><\/tb:color><\/wdgt>/);
+    expect(readTiColour(/<tb:color[\s\S]*<\/tb:color>/.exec(xml)![0])).toEqual({ styles: { "0:2": { fill: "#ff0000" } }, colStyles: { 2: { fill: "#ffff00" } } });
   });
 
-  it("writes nothing for a page without colours, or for anything that isn't a colour block", () => {
-    expect(problem1({ title: "t", active: 0, pages: [sheet([{ cells: ["1"] }])] })).not.toContain("tb:color");
-    const bad = '<tb:color version="2.0"><tb:cells>x</tb:cells></tb:color><evil/>';
-    expect(problem1({ title: "t", active: 0, pages: [sheet([{ cells: ["1"] }], { tiColor: bad })] })).not.toContain("tb:color");
+  it("writes the empty colour block for a page without colours, as the handheld does", () => {
+    expect(problem1({ title: "t", active: 0, pages: [sheet([{ cells: ["1"] }])] })).toContain(`</tb:table><tb:color version="2.0"><tb:columns>${ZEROS}</tb:columns></tb:color></wdgt>`);
+  });
+
+  it("keeps what a file's colour block held besides colours, but nothing that isn't plain data", () => {
+    const kept = '<tb:shade xmlns:tb="urn:tabulator">AAEC</tb:shade>';
+    expect(problem1({ title: "t", active: 0, pages: [sheet([{ cells: ["1"] }], { tiColor: kept })] })).toContain(`${ZEROS}</tb:columns>${kept}</tb:color>`);
+    const bad = "<tb:shade>x</tb:shade><evil/></tb:color><tb:x>";
+    expect(problem1({ title: "t", active: 0, pages: [sheet([{ cells: ["1"] }], { tiColor: bad })] })).toContain(`${ZEROS}</tb:columns></tb:color></wdgt>`);
   });
 });

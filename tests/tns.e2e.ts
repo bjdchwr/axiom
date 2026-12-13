@@ -40,6 +40,15 @@ function twoProblemsTns(): Buffer {
   return Buffer.from(exportTns(doc, DEFAULT_SETTINGS).bytes);
 }
 
+/** Each spreadsheet cell's background, found by the value it shows, read from the page. */
+function fillsOf(values: string[]) {
+  const cells = [...document.querySelectorAll<HTMLElement>("[role=application] div")].filter((d) => d.style.width && d.style.height);
+  return values.map((v) => {
+    const cell = cells.find((d) => d.textContent === v);
+    return cell ? getComputedStyle(cell).backgroundColor : null;
+  });
+}
+
 /** Home ▸ My Documents ▸ Upload a .tns, then open it. */
 async function openTns(app: App, screen: Screen, name: string, file: Buffer) {
   await openCalculator(app, screen);
@@ -110,6 +119,22 @@ describe("tns files", () => {
     const problem = decodeTns(new Uint8Array(readFileSync(file.absolutePath))).xml.get("Problem1.xml") ?? "";
     expect(problem).toContain('type="TI.GeoGrapher"');
     await expect(screen.getByText(/can't be written to \.tns/)).toHaveCount(0);
+  });
+
+  test("a Geometry page zoomed here goes into the .tns at its own zoom, not the nearer of 1 and 2", async ({ app, screen, browser }) => {
+    await app.open("/");
+    await screen.getByRole("button", "New Geometry document").tap();
+    await screen.getByRole("status").filter({ hasText: "Geometry" }).waitFor();
+    const keypad = screen.getByRole("group", "Keypad");
+    // + zooms in a step: 32 cm across becomes 25.6, zoom 1.25.
+    await keypad.getByRole("button", /^plus/).tap();
+    await keypad.getByRole("button", /^doc/).tap();
+    await screen.getByRole("menuitem", /File$/).tap();
+
+    const file = await browser.waitForDownload(() => screen.getByRole("menuitem", /Download \.tns/).tap());
+
+    const problem = decodeTns(new Uint8Array(readFileSync(file.absolutePath))).xml.get("Problem1.xml") ?? "";
+    expect(problem).toContain("<gg:scle>1</gg:scle><gg:rscl>1.25</gg:rscl>");
   });
 
   test("a Graphs page whose functions come as the file's variables draws them on opening, one undefined for x≤0 too", async ({ app, screen }) => {
@@ -186,5 +211,21 @@ describe("tns files", () => {
 
     // The file holds no caption, so the page shows "Caption: <none>" rather than time's values (checked on a real CX II CAS).
     await expect(screen.getByRole("img", /^Data and statistics: dot plot, caption none$/)).toBeVisible();
+  });
+
+  test("a Lists page from a .tns draws its cell, row and column colours, the cell's own over the row's", async ({ app, screen, browser }) => {
+    const lists = newPage("lists");
+    if (lists.kind !== "lists") throw new Error("unreachable");
+    // A1 red, B2 light blue, the row of 82 and 52 yellow, column B green (A1 is row 2: the name and formula rows come first).
+    const doc: CasDocument = {
+      title: "colours",
+      active: 0,
+      pages: [{ ...lists, cols: [{ name: "a", cells: ["71", "82", "93"] }, { name: "b", cells: ["41", "52", "63"] }], styles: { "0:2": { fill: "#ff0000" }, "1:3": { fill: "#3399ff" } }, rowStyles: { 3: { fill: "#ffff00" } }, colStyles: { 1: { fill: "#008000" } } }],
+    };
+    const tns = Buffer.from(exportTns(doc, DEFAULT_SETTINGS).bytes);
+
+    await openTns(app, screen, "colours", tns);
+
+    await expect.poll(() => browser.evaluate(fillsOf, ["71", "82", "93", "41", "52", "63"])).toEqual(["rgb(255, 0, 0)", "rgb(255, 255, 0)", "rgba(0, 0, 0, 0)", "rgb(0, 128, 0)", "rgb(51, 153, 255)", "rgb(0, 128, 0)"]);
   });
 });

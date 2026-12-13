@@ -87,7 +87,7 @@ import { isReservedName, parse, type Ast } from "./math/ast";
 import { print } from "./math/print";
 import { giacName, RENAME_IN, translate } from "./engine/translate";
 import { DE_DEFAULTS, type RelationOp, type Slider } from "./state/document";
-import { CARET, emptyEdit, insertText, selectBetween, selectedNodes, selection, selectionText, setRow, templateNode } from "./math/editor";
+import { CARET, emptyEdit, insertText, selectBetween, selectedNodes, selection, selectionText, setRow } from "./math/editor";
 import { fromPaste as pasted, rowToLatex, rowToMathML } from "./math/latex";
 import { DefinedNames } from "./math/render";
 import { astToRow, chars, rowToLinear, type Row } from "./math/tree";
@@ -3589,8 +3589,8 @@ export function CasApp() {
       // Recent ▸ in the context menus: the last items used from the page's menu.
       if (action.kind === "app" && (page?.kind === "geometry" || page?.kind === "graphs")) noteRecent(page, action.id);
       // On a Notes page, the Calculations menu types into the current maths box (or a new one).
-      if (page?.kind === "notes" && (action.kind === "insert" || action.kind === "template"))
-        notesApi.current?.insertMath(action.kind === "insert" ? action.text.replaceAll(CARET, "") : rowToLinear([templateNode(action.template)]));
+      if (page?.kind === "notes" && action.kind === "insert") notesApi.current?.insertMath(action.text.replaceAll(CARET, ""));
+      else if (page?.kind === "notes" && action.kind === "template") notesApi.current?.template(action.template);
       else if (action.kind === "insert") pageKey({ k: "text", text: action.text });
       else if (action.kind === "template") pageKey({ k: "template", id: action.template });
       else if (action.kind === "wizard") setWizard(prepWizard(openWizard(action)));

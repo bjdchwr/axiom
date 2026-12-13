@@ -22,7 +22,7 @@
  * its minus signs aside.
  */
 import { parse, type Ast } from "../math/ast";
-import { precOf, postPrec, print } from "../math/print";
+import { ampOperandBracketed, precOf, postPrec, print } from "../math/print";
 import { fromTiChars, outsideQuotes, toTiChars, toTiText } from "./ti-text";
 
 /** One stretch of a line: text, or a template holding its own pieces. */
@@ -132,6 +132,7 @@ function pieces(a: Ast, minus: string, implicit = false): Piece[] {
       const lp = precOf(a.a);
       // The base as print() brackets it ((x+1)^2, (sin(x))^2, ((a)/(b)) too); the exponent is the template's.
       if (a.op === "^") return [...wrap(a.a, lp <= 10 || (a.a.k === "call" && a.a.f !== "index" && a.a.f !== "√")), { t: "pow", exp: p(a.b) }];
+      if (a.op === "&") return [...wrap(a.a, ampOperandBracketed(a.a)), "&", ...wrap(a.b, ampOperandBracketed(a.b))];
       const prec = precOf(a);
       const rp = precOf(a.b);
       const startsMinus = (x: Ast): boolean => x.k === "neg" || (x.k === "num" && x.v.startsWith("-")) || (x.k === "bin" && x.op !== "^" && x.op !== "/" && startsMinus(x.a));

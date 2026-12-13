@@ -100,7 +100,7 @@ export function readGeoGrapher(raw: RawObj[], onLost?: (o: RawObj) => void): Geo
 
   const byId = new Map<string, RawObj>();
   for (const o of raw) if (o.fields.id) byId.set(o.fields.id, o);
-  /** The card's own settings (mode, vpx, vpy, scle), passed as a "fig" object after the others. */
+  /** The card's own settings (mode, vpx, vpy, scle, rscl), passed as a "fig" object after the others. */
   const fig = raw.find((o) => o.type === "fig")?.fields ?? {};
   // A name shown beside an object is a label object of its own (lbl_p for a point); a
   // measurement's value is a text whose parent it is.
@@ -652,8 +652,6 @@ export function readGeoGrapher(raw: RawObj[], onLost?: (o: RawObj) => void): Geo
     for (let k = 0; k < objects.length; k++) if (crowded.has(objects[k]!.id)) objects[k] = { ...objects[k]!, at: placed.get(objects[k]!.id)! } as GeoObj;
   }
 
-  // What's in view on a Geometry page: everything shown, with a margin (the card's own
-  // viewport depends on a zoom this doesn't read yet).
   // A point's label where the card put it (dragged there), kept beside the
   // point as it moves, as on the handheld: drawn in the usual place, a point at the screen's
   // edge can have its name off the screen where the handheld shows it.
@@ -675,6 +673,7 @@ export function readGeoGrapher(raw: RawObj[], onLost?: (o: RawObj) => void): Geo
 
   let view = { x: 0, y: 0, w: 20 };
   if (app === "geometry") {
+    // What's in view on a Geometry page whose card has no view of its own: everything shown, with a margin.
     const pts: Pt[] = [];
     const shapesNow = resolve(objects);
     for (const ob of objects) {
@@ -693,11 +692,14 @@ export function readGeoGrapher(raw: RawObj[], onLost?: (o: RawObj) => void): Geo
       view = { x: (l + r) / 2, y: (b + t) / 2, w: Math.max(8, (r - l) * 1.25, (t - b) * 1.25 * (4 / 3)) };
     }
     // The card's own view when it has one: vpx, vpy is the screen's top-left corner, and the
-    // screen shows 32 cm by 21⅓ at scle 1, half that at 2 (checked on a real CX II CAS).
+    // screen shows 32 cm by 21⅓ over the zoom, rscl, any number. That's with scle 1 (1.5 counts as 1);
+    // any other scle shows the page at zoom 2 whatever rscl says (each checked on a real CX II CAS).
     const [vpx, vpy] = [num(fig.vpx), num(fig.vpy)];
     const scle = fig.scle === undefined ? 1 : num(fig.scle);
-    if (Number.isFinite(vpx) && Number.isFinite(vpy) && scle > 0) {
-      const w = 32 / scle;
+    const rscl = fig.rscl === undefined ? 1 : num(fig.rscl);
+    const zoom = !Number.isFinite(scle) || Math.trunc(scle) === 1 ? rscl : 2;
+    if (Number.isFinite(vpx) && Number.isFinite(vpy) && Number.isFinite(zoom) && zoom > 0) {
+      const w = 32 / zoom;
       view = { x: vpx + w / 2 - x0, y: vpy - w / 3 - y0, w };
     }
   }

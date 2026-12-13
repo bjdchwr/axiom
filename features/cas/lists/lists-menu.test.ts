@@ -147,3 +147,21 @@ describe("deleting a block", () => {
     expect(q.block).toBeUndefined();
   });
 });
+
+describe("Color in the context menus", () => {
+  it("greys Fill Color and Text Color on the name and formula cells, as the handheld does", () => {
+    for (const row of [0, 1]) {
+      const m = listsContextMenu(page({ sel: { row, col: 0 } }), { row });
+      expect([grey(m, "Color", "Line Color"), grey(m, "Color", "Fill Color"), grey(m, "Color", "Text Color")]).toEqual([true, true, true]);
+    }
+    const cell = listsContextMenu(page(), { row: 2 });
+    expect([grey(cell, "Color", "Fill Color"), grey(cell, "Color", "Text Color")]).toEqual([false, false]);
+  });
+
+  it("offers None for a fill but not for text, which is Black unless coloured", () => {
+    const m = listsContextMenu(page(), { row: 2 });
+    expect(find(m, "Color", "Fill Color").items!.map((i) => i.label).at(-1)).toBe("None");
+    expect(find(m, "Color", "Text Color").items!.map((i) => i.label)).not.toContain("None");
+    expect(find(m, "Color", "Text Color").items!).toHaveLength(15);
+  });
+});

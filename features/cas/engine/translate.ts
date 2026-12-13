@@ -394,14 +394,15 @@ export function translate(input: Ast, settings: Ctx): Translation {
   if (core.k === "not" && wholeLiteral(core.a) === null) hint = "bool";
   if (ast.k === "bin" && ast.op === "|" && hint === "plain" && conjuncts(ast.b).every((c) => c.k === "bin" && c.op === "="))
     Object.assign(flags, { substituted: true });
-  // solve(…)|x≠1: Giac takes no ≠ assumption, so those answers are filtered afterwards.
-  if (ast.k === "bin" && ast.op === "|" && hint === "solve" && vars?.length === 1) {
+  // solve(…)|x≠1 and zeros(…)|x≠2: Giac takes no ≠ assumption, so those answers are filtered afterwards.
+  const unknown = hint === "solve" && vars?.length === 1 ? vars[0] : hint === "zeros" && core.k === "call" && core.args[1]?.k === "sym" ? core.args[1].name : undefined;
+  if (ast.k === "bin" && ast.op === "|" && unknown) {
     const conds = conjuncts(ast.b);
     const neq = conds.filter((c) => c.k === "bin" && c.op === "≠");
     const others = conds.filter((c) => !(c.k === "bin" && c.op === "≠"));
     if (neq.length) {
       // Built on t_ itself: Giac decides x≠1 as true before any substitution.
-      const onT = (c: Ast) => mapAst(c, (x) => (x.k === "sym" && x.name === vars[0] ? sym("t_") : x));
+      const onT = (c: Ast) => mapAst(c, (x) => (x.k === "sym" && x.name === unknown ? sym("t_") : x));
       const test = neq.map((c) => `(${toGiac(onT(c), settings)})`).join(" and ");
       const inner = others.length ? toGiac({ k: "bin", op: "|", a: core, b: andAll(others) }, settings) : toGiac(core, settings);
       return { giac: `select(t_->${test},${inner})`, hint, vars, ...flags };
@@ -824,6 +825,11 @@ export function toGiac(a: Ast, s: Ctx): string {
     case "post":
       return postToGiac(a.op, a.a, s);
     case "bin": {
+      // "ab"&"cd" joins two strings. Anything else on either side (a number, a list, a
+      // name with nothing stored) is refused, as on the handheld; Giac's + would join "ab"&3.
+      // Raised as Giac's error, so it stops the whole entry ("a"&x=2 too).
+      if (a.op === "&")
+        return `((p_,q_)->ifte(type(p_)==DOM_STRING and type(q_)==DOM_STRING,p_+q_,error("Wrong kind of input")))(${t(a.a)},${t(a.b)})`;
       // r∠θ is r·ℯ^(iθ), θ in the current angle unit.
       if (a.op === "∠") return `((${t(a.a)})*exp(i*(${t(a.b)})${s.angle === "deg" ? `*${DEG}` : s.angle === "grad" ? "*pi/200" : ""}))`;
       if (a.op === "^" && a.a.k === "sym" && a.a.name === "ℯ") return g("exp", t(a.b));

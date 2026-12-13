@@ -15,6 +15,7 @@ describe("TI's characters", () => {
     expect(toTiText("[[-2,1][3/2,-1/2]]")).toBe("[[−2,1][3/2,−1/2]]");
     expect(toTiText("x<1 or -x>2")).toBe("x<1 or −x>2");
     expect(toTiText("color-1")).toBe("color-1");
+    expect(toTiText('s&-x')).toBe("s&−x");
   });
 
   it("writes TI's own ℯ, 𝑖, E, ᵀ, d, ∑ and ∏", () => {

@@ -11,8 +11,10 @@
  */
 import { parse } from "../math/ast";
 import { print } from "../math/print";
+import { rowToLinear, type Row } from "../math/tree";
 import { fromTiChars, fromTiText, toTiText } from "../tns/ti-text";
 import type { NotesMath, NotesPage, NotesRun, NotesStyle } from "../state/document";
+import { typedRow } from "./math-row";
 
 const isMath = (r: NotesRun): r is NotesMath => typeof r === "object" && "math" in r;
 
@@ -164,7 +166,24 @@ function inputText(node: XEl): string {
   }
 }
 
-/** A maths box: its input as typed (a 2D input comes as its linear text), its result, and how it shows. */
+/**
+ * A box not yet evaluated keeps its input as typed: a template's own text,
+ * (1)/(2), x^(3), √(8), [[1,2][3,4]], which the page draws as the template
+ * again (math-row.ts), and text typed on one line stays as it is.
+ */
+function typedText(node: XEl): string {
+  return node.kids
+    .map((k) => {
+      if (typeof k === "string") return k;
+      if (k.name !== "node" || k.attrs.name !== "0fraction") return typedText(k);
+      // TI writes a fraction ((num)/(den)); Axiom's text for the template is (num)/(den).
+      const [num, den] = els(k).filter((e) => e.name === "node");
+      return `(${num ? typedText(num) : ""})/(${den ? typedText(den) : ""})`;
+    })
+    .join("");
+}
+
+/** A maths box: its input (an evaluated 2D input as its linear text, one not evaluated as typed), its result, and how it shows. */
 function mathRun(box: XEl): NotesRun {
   const parts = els(box).filter((k) => k.name === "node");
   const mbox = els(box).find((k) => k.name === "mbox");
@@ -174,7 +193,7 @@ function mathRun(box: XEl): NotesRun {
   const err = mbox && find(mbox, "err");
   const io = attr?.attrs.iomode;
   return {
-    math: parts[0] ? fromTiText(inputText(parts[0])) : "",
+    math: parts[0] ? fromTiText(result || !els(parts[0]).some((k) => k.name === "node") ? inputText(parts[0]) : typedText(parts[0])) : "",
     ...(result ? { out: fromTiText(result) } : err && textOf(err) !== "0" && attr?.attrs.comp === "2" ? { out: `Error: ${textOf(err)}` } : {}),
     ...(io === "2" ? { hideIn: true } : {}),
     ...(io === "3" ? { hideOut: true } : {}),
@@ -349,9 +368,13 @@ function treeXml(paras: NotesRun[][]): string {
       // The input and result in TI's characters (ti-text.ts), as a Calculator row writes them.
       const math = toTiText(r.math);
       const shown = r.out === undefined ? undefined : toTiText(r.out, { input: r.math });
-      const input = `<node name="0el" id0="${f.of({ tc: MATH_IN, font: "TI-Nspire" })}"><leaf name="0text" np="1" id0="${f.of({ tc: MATH_IN, font: "TI-Nspire" })}" pp0="${len(math)}">${esc(math)}</leaf></node>`;
       const io = r.hideIn ? 2 : r.hideOut ? 3 : 1;
       const done = r.out !== undefined && r.out !== "" && !r.out.startsWith("Error");
+      // Evaluated, the input is blue and goes as its text (TI lays it out again as it opens the file); not yet
+      // evaluated, it's black and keeps the templates it was typed with, as TI writes one (checked on a real CX II CAS).
+      const input = done
+        ? `<node name="0el" id0="${f.of({ tc: MATH_IN, font: "TI-Nspire" })}"><leaf name="0text" np="1" id0="${f.of({ tc: MATH_IN, font: "TI-Nspire" })}" pp0="${len(math)}">${esc(math)}</leaf></node>`
+        : typedTree(typedRow(r.math), () => f.of({ font: "TI-Nspire" }));
       // A box never worked out (or that failed) is written as TI writes one not yet evaluated: no result, and TI works it out.
       if (!done)
         return `${gap()}<node name="0el" flags="8" id0="${box}"><mbox><attr iomode="${io}" digits="0" angle="0" symbol="1" wrap="true" warn="true" comp="1" active="${r.inactive ? "false" : "true"}" id0="2147483647"/><out><err>0</err></out></mbox>${input}</node>${gap()}`;
@@ -377,6 +400,50 @@ function treeXml(paras: NotesRun[][]): string {
   };
   const body = (paras.length ? paras : [[]]).map((p) => `<node name="1para"><node name="1rtline">${p.map(run).join("") + flush() || gap()}</node></node>`).join("");
   return `<r2dtotree version="1">${f.xml()}<node name="1doc">${body}</node></r2dtotree>`;
+}
+
+/**
+ * A box's input as typed, as TI's tree: text in leaves either side of each
+ * fraction, power, square root and matrix template (inside brackets too), as
+ * the handheld writes a box typed with them; any other template goes as its
+ * linear text, which TI reads when it works the box out.
+ */
+function typedTree(row: Row, id: () => number): string {
+  let out = "";
+  let text = "";
+  const leaf = (t: string) => {
+    // A minus straight after a template subtracts, so the text is read as if it followed a number.
+    const ti = out ? [...toTiText(`1${t}`)].slice(1).join("") : toTiText(t);
+    return ti ? `<leaf name="0text" np="1" id0="${id()}" pp0="${len(ti)}">${esc(ti)}</leaf>` : `<leaf name="0text" np="1" id0="${id()}" pp0="0"/>`;
+  };
+  const walk = (nodes: Row) => {
+    for (const n of nodes) {
+      if (n.t === "group" && n.open !== "|") {
+        text += n.open;
+        walk(n.arg);
+        text += n.open === "(" ? ")" : n.open === "[" ? "]" : "}";
+        continue;
+      }
+      if (n.t !== "frac" && n.t !== "sup" && n.t !== "sqrt" && n.t !== "matrix") {
+        text += rowToLinear([n]);
+        continue;
+      }
+      out += leaf(text);
+      text = "";
+      const at = id();
+      // A matrix's data is its number of columns (checked on a real CX II CAS: 2 for 2×2, 3 for 2×3).
+      out +=
+        n.t === "frac"
+          ? `<node name="0fraction" id0="${at}">((${typedTree(n.num, id)})/(${typedTree(n.den, id)}))</node>`
+          : n.t === "sup"
+            ? `<node name="0power" id0="${at}">^(${typedTree(n.exp, id)})</node>`
+            : n.t === "sqrt"
+              ? `<node name="0sqrt" id0="${at}">√(${typedTree(n.arg, id)})</node>`
+              : `<node name="0matrix" id0="${at}" data="${n.cells[0]?.length ?? 0}">[${n.cells.map((r) => `[${r.map((c) => typedTree(c, id)).join(",")}]`).join("")}]</node>`;
+    }
+  };
+  walk(row);
+  return `<node name="0el" id0="${id()}">${out}${leaf(text)}</node>`;
 }
 
 /** The page's text as one r2dtotree (TI's fmtxt). */

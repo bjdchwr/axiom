@@ -255,6 +255,43 @@ describe("calculator", () => {
 
     await expect(screen.getByRole("status")).toHaveText("sq(3). Result: 9");
   });
+  test("keeps x≠2 as it is while x has no value, ≠ picked from ctrl =", async ({ app, screen }) => {
+    await openCalculator(app, screen);
+    const calculator = screen.getByRole("application", "CAS calculator");
+    const keys = screen.getByRole("group", "Keypad");
+
+    await calculator.press("x");
+    await keys.getByRole("button", /^ctrl/).tap();
+    await keys.getByRole("button", /^equals; ctrl: relations/).tap();
+    await screen.getByRole("menuitem", "≠").tap();
+    await calculator.press("2");
+    await calculator.press("Enter");
+
+    await expect(screen.getByRole("status")).toHaveText("x≠2. Result: x≠2");
+  });
+
+  test("answers true for x≠2 once x holds 3", async ({ app, screen }) => {
+    await openCalculator(app, screen);
+    const calculator = screen.getByRole("application", "CAS calculator");
+
+    for (const k of "x:=3") await calculator.press(k);
+    await calculator.press("Enter");
+    await screen.getByRole("status").filter({ hasText: "Result: 3" }).waitFor();
+    for (const k of "x≠2") await calculator.press(k);
+    await calculator.press("Enter");
+
+    await expect(screen.getByRole("status")).toHaveText("x≠2. Result: true");
+  });
+
+  test("joins two strings with &", async ({ app, screen }) => {
+    await openCalculator(app, screen);
+    const calculator = screen.getByRole("application", "CAS calculator");
+
+    for (const k of '"x="&string(3)') await calculator.press(k);
+    await calculator.press("Enter");
+
+    await expect(screen.getByRole("status")).toHaveText('"x="&string(3). Result: "x=3"');
+  });
 
   test("writes factor(x^2-1,x) from the entry line's Math Actions ▸ Try to Factor", async ({ app, screen }) => {
     await openCalculator(app, screen);

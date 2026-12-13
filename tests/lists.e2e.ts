@@ -86,3 +86,53 @@ describe("lists & spreadsheet variables", () => {
     await expect(screen.getByRole("status")).toHaveText("cap. Result: {12,12}");
   });
 });
+
+/** Each spreadsheet cell's fill and text colour, found by the value it shows, read from the page. */
+function coloursOf(values: string[]) {
+  const cells = [...document.querySelectorAll<HTMLElement>("[role=application] div")].filter((d) => d.style.width && d.style.height);
+  return values.map((v) => {
+    const cell = cells.find((d) => d.textContent === v);
+    return cell ? [getComputedStyle(cell).backgroundColor, getComputedStyle(cell).color] : null;
+  });
+}
+
+// Color ▸ Fill Color and Text Color, as the handheld has them (checked on a real CX II CAS).
+describe("lists & spreadsheet colours", () => {
+  test("a picked column's Fill Color colours the whole column, its typed cells and the ones still empty", async ({ app, screen, browser }) => {
+    const calculator = await openLists(app, screen);
+    await keys(calculator, "71{Enter}82{Enter}");
+    await calculator.press("Control+m");
+    await screen.getByRole("menuitem", /Actions$/).tap();
+    await screen.getByRole("menuitem", /Select$/).tap();
+    await screen.getByRole("menuitem", /Select Column$/).tap();
+    await calculator.press("Shift+F10");
+    await screen.getByRole("menuitem", /Color$/).tap();
+    await screen.getByRole("menuitem", /Fill Color$/).tap();
+
+    await screen.getByRole("menuitem", /Orange$/).tap();
+    await calculator.press("Escape");
+    await keys(calculator, "{ArrowDown}{ArrowDown}93{Enter}");
+
+    await expect.poll(() => browser.evaluate(coloursOf, ["71", "82", "93"]).then((c) => c.map((x) => x?.[0]))).toEqual(["rgb(255, 153, 51)", "rgb(255, 153, 51)", "rgb(255, 153, 51)"]);
+  });
+
+  test("Text Color offers the fifteen swatches and no None, and a column's name cell can't be coloured", async ({ app, screen }) => {
+    const calculator = await openLists(app, screen);
+    await calculator.press("Shift+F10");
+    await screen.getByRole("menuitem", /Color$/).tap();
+    await screen.getByRole("menuitem", /Text Color$/).tap();
+    const nones = await screen.getByRole("menuitem", /None$/).count();
+    const blacks = await screen.getByRole("menuitem", /Black$/).count();
+    await calculator.press("Escape");
+    await calculator.press("Escape");
+    await calculator.press("Escape");
+    await keys(calculator, "{ArrowUp}{ArrowUp}");
+
+    await calculator.press("Shift+F10");
+    await screen.getByRole("menuitem", /Color$/).tap();
+
+    expect([nones, blacks]).toEqual([0, 1]);
+    await expect(screen.getByRole("menuitem", /Fill Color$/)).toHaveAttribute("aria-disabled", "true");
+    await expect(screen.getByRole("menuitem", /Text Color$/)).toHaveAttribute("aria-disabled", "true");
+  });
+});

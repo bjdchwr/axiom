@@ -13,7 +13,7 @@ import type { Key } from "../keys";
 import { isReservedName, parse } from "../math/ast";
 import { editorKey, emptyEdit, rowText, setRow, type EditState } from "../math/editor";
 import { astToRow, chars, type Node, type Row } from "../math/tree";
-import type { ListsColumn, ListsPage, ListsSel } from "../state/document";
+import type { ListsCellStyle, ListsColumn, ListsPage, ListsSel } from "../state/document";
 import type { Settings } from "../engine/evaluate";
 import { formatFloat } from "../engine/format";
 import { setNumberStyle } from "../engine/number-style";
@@ -542,21 +542,81 @@ export function pasteCells(p: ListsPage, grid: string[][]): ListsPage {
 // ---- Color ▸ Fill Color, Text Color
 
 const cellKey = (row: number, col: number) => `${col}:${row}`;
-export const styleAt = (p: ListsPage, row: number, col: number) => p.styles?.[cellKey(row, col)];
-/** A colour for the selected cell, or every cell of a picked column or row; "" takes it off. */
-export function setCellColour(p: ListsPage, kind: "fill" | "text", colour: string): ListsPage {
-  const cells =
-    p.pick === "col"
-      ? Array.from({ length: Math.max(rowsUsed(p), 1) + 2 }, (_, r) => ({ row: r, col: p.sel.col }))
-      : p.pick === "row"
-        ? Array.from({ length: COLS }, (_, c) => ({ row: p.sel.row, col: c }))
-        : [{ row: p.sel.row, col: p.sel.col }];
-  const styles = { ...p.styles };
+type Kind = "fill" | "text";
+const OFF = { fill: "fillOff", text: "textOff" } as const;
+const WHITE = "#ffffff";
+/** A style with one of its two colours set (or taken off); undefined once it has neither. */
+function withColour<T extends ListsCellStyle>(s: T | undefined, kind: Kind, colour: string | undefined): T | undefined {
+  const next = { ...s, [kind]: colour } as T;
+  if (!colour) delete next[kind];
+  return next.fill || next.text ? next : undefined;
+}
+const put = <K extends string | number, T>(m: Record<K, T>, k: K, v: T | undefined) => {
+  if (v) m[k] = v;
+  else delete m[k];
+};
+
+/**
+ * What a cell shows: its own colour, else its row's (unless a column coloured
+ * since took the cell's column out of the row), else its column's, as the
+ * handheld draws them. The name and formula rows show only their own (the
+ * handheld colours neither; a page made before kept them).
+ */
+export function styleAt(p: ListsPage, row: number, col: number): ListsCellStyle | undefined {
+  const own = p.styles?.[cellKey(row, col)];
+  if (row < 2) return own;
+  const r = p.rowStyles?.[row];
+  const c = p.colStyles?.[col];
+  const pick = (kind: Kind) => own?.[kind] ?? (r?.[kind] && !r[OFF[kind]]?.includes(col) ? r[kind] : undefined) ?? c?.[kind];
+  const fill = pick("fill");
+  const text = pick("text");
+  return fill || text ? { ...(fill ? { fill } : {}), ...(text ? { text } : {}) } : undefined;
+}
+
+/**
+ * Fill Color or Text Color for the selected cell (or block of cells), the
+ * picked column or the picked row; "" is None. As on the handheld (checked on
+ * a real CX II CAS): a column's colour reaches every row and takes that colour
+ * off its cells and out of the coloured rows; a row's reaches every column and
+ * takes it off its cells; a cell's sits over both, and None on a cell that
+ * would still show a row's or column's fill makes it White. The name and
+ * formula cells can't be coloured.
+ */
+export function setCellColour(p: ListsPage, kind: Kind, colour: string): ListsPage {
+  const v = colour || undefined;
+  const styles: Record<string, ListsCellStyle> = { ...p.styles };
+  if (p.pick === "col") {
+    const col = p.sel.col;
+    const colStyles = { ...p.colStyles };
+    put(colStyles, col, withColour(colStyles[col], kind, v));
+    for (const k of Object.keys(styles)) {
+      const [c, r] = k.split(":").map(Number);
+      if (c === col && r! >= 2) put(styles, k, withColour(styles[k], kind, undefined));
+    }
+    const rowStyles = { ...p.rowStyles };
+    for (const [r, s] of Object.entries(rowStyles))
+      if (s[kind] && !s[OFF[kind]]?.includes(col)) rowStyles[Number(r)] = { ...s, [OFF[kind]]: [...(s[OFF[kind]] ?? []), col].sort((a, b) => a - b) };
+    return { ...p, styles, colStyles, rowStyles };
+  }
+  if (p.pick === "row") {
+    const row = p.sel.row;
+    if (row < 2) return p;
+    const rowStyles = { ...p.rowStyles };
+    const was = rowStyles[row];
+    const next = withColour(was && { ...was, [OFF[kind]]: undefined }, kind, v);
+    if (next) delete next[OFF[kind]];
+    put(rowStyles, row, next);
+    for (const k of Object.keys(styles)) if (Number(k.split(":")[1]) === row) put(styles, k, withColour(styles[k], kind, undefined));
+    return { ...p, styles, rowStyles };
+  }
+  const cells = (p.block ? blockCells(p) : [p.sel]).filter((c) => c.row >= 2);
+  if (!cells.length) return p;
   for (const { row, col } of cells) {
     const k = cellKey(row, col);
-    const next = { ...styles[k], [kind]: colour || undefined };
-    if (!next.fill && !next.text) delete styles[k];
-    else styles[k] = next;
+    let next = withColour(styles[k], kind, v);
+    // None where the row or column would still fill the cell: the handheld writes it White.
+    if (!v && kind === "fill" && styleAt({ ...p, styles: { ...styles, [k]: next ?? {} } }, row, col)?.fill) next = withColour(next, "fill", WHITE);
+    put(styles, k, next);
   }
   return { ...p, styles };
 }

@@ -153,7 +153,7 @@ const UPRIGHT = new Set([
   "LnReg",
   "zInterval_1Prop",
 ]);
-const NEG_AFTER = new Set(["+", "-", "*", "/", "^", "=", "(", ",", "<", ">", "≤", "≥", "≠", "|", "→", ":", " "]);
+const NEG_AFTER = new Set(["+", "-", "*", "/", "^", "=", "(", ",", "<", ">", "≤", "≥", "≠", "|", "→", ":", " ", "&"]);
 const isLetter = (c: string) => /\p{L}/u.test(c) && c !== "π" && c !== "ℯ" && c !== "∞";
 const isDigitLike = (c: string) => /[0-9.]/.test(c);
 

@@ -52,3 +52,22 @@ describe("quotes inside a string", () => {
   });
   it("still ends a string at a single quote", () => expect(print(parse('"a"+"b"'))).toBe('"a"+"b"'));
 });
+
+describe("& between strings", () => {
+  // Checked on a real CX II CAS: & binds tighter than × and negation, looser than ^, and before =.
+  const tree = (s: string) => JSON.stringify(parse(s));
+  it("joins tighter than × and negation, looser than ^", () => {
+    expect(tree('"a"&"b"*2')).toBe(tree('("a"&"b")*2'));
+    expect(tree('-"a"&"b"')).toBe(tree('-("a"&"b")'));
+    expect(tree('"a"&"b"^2')).toBe(tree('"a"&("b"^2)'));
+    expect(tree('"a"&"b"="ab"')).toBe(tree('("a"&"b")="ab"'));
+  });
+  it("prints with the handheld's brackets and reads back the same", () => {
+    expect(print(parse('-"a"&"b"'))).toBe('-("a"&"b")');
+    expect(print(parse('("a"&"b")*x'))).toBe('("a"&"b")*x');
+    expect(print(parse('"a"&("b"&"c")'))).toBe('"a"&"b"&"c"');
+    expect(print(parse('"x="&string(3)'))).toBe('"x="&string(3)');
+    for (const s of ['"a"&("b"+"c")', '"a"&"b"="ab"', '("a"&"b")^2']) expect(print(parse(print(parse(s))))).toBe(print(parse(s)));
+    expect(print(parse('"a"&("b"+"c")'))).toBe('"a"&("b"+"c")');
+  });
+});

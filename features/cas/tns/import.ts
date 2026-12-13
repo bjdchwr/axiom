@@ -31,6 +31,7 @@ import { sourceOf } from "../program/model";
 import { LAYOUTS, type PageGroup } from "../state/layout";
 import { DEFAULT_SETTINGS, type Settings } from "../engine/evaluate";
 import { typedNumberShown } from "../lists/sheet";
+import { readTiColour } from "./lists-colour";
 import { settingsFields, settingsFrom } from "../state/doc-settings";
 
 /** TI's block text (lines joined by a carriage return and ":") as lines the editor and engine read. */
@@ -302,9 +303,13 @@ function lists(w: Element, problem: number): Page {
   );
   page.cols = cols;
   if (widths) page.widths = widths;
-  // Cell and column colours (Color ▸ Fill Color and Text Color): not drawn here yet, but kept for export.
+  // Cell, column and row colours (Color ▸ Fill Color and Text Color), drawn with the menu's swatches;
+  // anything else the colour block holds is kept for export.
   const color = kids(w, "color")[0];
-  if (color) page.tiColor = new XMLSerializer().serializeToString(color);
+  if (color) {
+    const { styles, colStyles, rowStyles, extra } = readTiColour(new XMLSerializer().serializeToString(color));
+    Object.assign(page, styles && { styles }, colStyles && { colStyles }, rowStyles && { rowStyles }, extra && { tiColor: extra });
+  }
   const guid = kids(w, "guid")[0]?.textContent?.trim();
   if (guid && /^[0-9A-F]{32}$/i.test(guid)) page.tiGuid = guid;
   return page;

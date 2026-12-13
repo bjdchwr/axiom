@@ -311,7 +311,7 @@ export type ListsPage = {
   tableKept?: FnTableState;
   /** Column widths set with Resize, in cqw, by column; unset is the standard width. */
   widths?: Record<number, number>;
-  /** The cells' and columns' fill and text colours as a .tns brought them (TI's <tb:color>), written back on export as they came. */
+  /** What a .tns's colour block (TI's <tb:color>) held besides the colours Axiom reads into `styles`, written back as it came. */
   tiColor?: string;
   /** The sheet's id as a .tns brought it (TI's tb:guid), written back as it came. */
   tiGuid?: string;
@@ -332,9 +332,18 @@ export type ListsPage = {
   heights?: Record<number, number>;
   /** Data ▸ Auto, Exact or Approximate for a column's formulas, in place of the document's setting. */
   colModes?: Record<number, "auto" | "exact" | "approx">;
-  /** Color ▸ Fill Color and Text Color, by cell ("col:row" in the selection's rows). */
-  styles?: Record<string, { fill?: string; text?: string }>;
+  /**
+   * Color ▸ Fill Color and Text Color, by cell ("col:row" in the selection's
+   * rows), by picked column and by picked row. A cell shows its own colour,
+   * else its row's (unless a column coloured later took that column out of
+   * the row: `fillOff`, `textOff`), else its column's, as on the handheld.
+   */
+  styles?: Record<string, ListsCellStyle>;
+  colStyles?: Record<number, ListsCellStyle>;
+  rowStyles?: Record<number, ListsRowStyle>;
 };
+export type ListsCellStyle = { fill?: string; text?: string };
+export type ListsRowStyle = ListsCellStyle & { fillOff?: number[]; textOff?: number[] };
 
 /**
  * Data & Statistics: a plot of a list (x) or two lists (x against y), by

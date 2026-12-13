@@ -275,6 +275,7 @@ const LIST: CatalogEntry[] = [
   E("χ²Cdf(", "χ²Cdf(lower, upper, degrees of freedom)"),
   E("χ²Pdf(", "χ²Pdf(x, degrees of freedom)"),
   E("√(", "√(value)"),
+  E("&", "string & string: the second joined onto the end of the first", "&"),
 ];
 
 /** Sorted as the handheld sorts: by letters, ignoring case and the ▶ and Δ prefixes; symbols last. */

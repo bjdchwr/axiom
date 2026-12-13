@@ -14,7 +14,8 @@
  *     about the origin, one unit a centimetre, as Axiom draws it. The card's
  *     mode says whether it shows: 0 shown, 2 hidden.
  *   - What the screen shows: vpx, vpy the page point at its top-left corner,
- *     scle the zoom (1 shows 32 cm across, 2 shows 16).
+ *     rscl the zoom (1 shows 32 cm across, 2 shows 16, any other in between
+ *     or beyond), with scle 1.
  *   - A named point is its lbl plus a label object (lbl_p) beside it.
  *   - A measurement is a number (length_s, area_pol, angle_ppp …) and the text
  *     showing it; one stored in a variable has the name as its lbl.
@@ -739,19 +740,20 @@ function writeAxes(objs: GgObjects, p: GeometryPage) {
 
 /**
  * The card around the figure. The top-left corner of the app's region is the
- * page point (vpx, vpy) and scle its zoom: 1 shows 32 cm across the whole
- * screen, 2 shows 16, and a region of a Page Layout shows its share of that at
- * the same scale (checked on a real CX II CAS). mode 0 shows the analytic
- * window, 2 hides it. View ▸ Hide Scale is the scale tool's vis.
+ * page point (vpx, vpy) and rscl its zoom, any number: 1 shows 32 cm across
+ * the whole screen, 2 shows 16, 0.5 shows 64, and a region of a Page Layout
+ * shows its share of that at the same scale (checked on a real CX II CAS).
+ * scle stays 1: anything else makes the handheld show the page at 2 whatever
+ * rscl says. mode 0 shows the analytic window, 2 hides it. View ▸ Hide Scale
+ * is the scale tool's vis.
  */
 function card(objs: GgObjects, p: GeometryPage, region: Region): string {
   const v = p.view ?? VIEW;
-  // Axiom shows v.w across the region. The handheld shows a plane Geometry page at one of two zooms:
-  // scle 1 or 2; it shows 1.6 as 1 and 4 as 2 (checked on a real CX II CAS). So the nearer of the
-  // two, about the same centre.
-  const scle = Math.min(2, Math.max(1, 2 ** Math.round(Math.log2((32 * region.w) / (v.w > 0 ? v.w : 32 * region.w)))));
-  const w = (32 / scle) * region.w;
-  const h = ((32 * ASPECT) / scle) * region.h;
+  // Axiom shows v.w across the region; the handheld shows 32 / rscl across the screen, so this zoom
+  // shows exactly what Axiom does, from the same corner.
+  const zoom = (32 * region.w) / (v.w > 0 ? v.w : 32 * region.w);
+  const w = (32 / zoom) * region.w;
+  const h = ((32 * ASPECT) / zoom) * region.h;
   const vpx = ORIGIN.x + v.x - w / 2;
   const vpy = ORIGIN.y + v.y + h / 2;
   const tool =
@@ -764,7 +766,7 @@ function card(objs: GgObjects, p: GeometryPage, region: Region): string {
     `<gg:fig><gg:ver>10</gg:ver>${objs.xml()}${tool}<gg:anim>0</gg:anim><gg:w>100</gg:w><gg:h>100</gg:h>` +
     `<gg:vpx>${ggNum(vpx)}</gg:vpx><gg:vpy>${ggNum(vpy)}</gg:vpy><gg:geos>1</gg:geos><gg:geou>cm</gg:geou><gg:mode>${p.analytic ? 0 : 2}</gg:mode>` +
     `<gg:trst>${ggNum(-1)}</gg:trst><gg:trmd>0</gg:trmd><gg:trpi>0</gg:trpi><gg:trcm>0</gg:trcm><gg:bkgp>0</gg:bkgp><gg:gcid>-1</gg:gcid>` +
-    `<gg:scle>${ggNum(scle)}</gg:scle><gg:rscl>1</gg:rscl><gg:dpik>0</gg:dpik><gg:qmax>0</gg:qmax><gg:prek>1</gg:prek>` +
+    `<gg:scle>1</gg:scle><gg:rscl>${ggNum(zoom)}</gg:rscl><gg:dpik>0</gg:dpik><gg:qmax>0</gg:qmax><gg:prek>1</gg:prek>` +
     `<gg:aspa>${ggNum(-1)}</gg:aspa><gg:aspp>${ggNum(-1)}</gg:aspp><gg:aspo>${ggNum(-1)}</gg:aspo><gg:afsh>1</gg:afsh><gg:acod>1</gg:acod></gg:fig>`;
   const editors = ["Container", "NewEditingLine", "NewEditingLine", "NewEditingLine", "NewEditingLine", "EditingLine", "EditingLine", "EditingLine", "EditingLine", "TextEdit", "Ambiguity"]
     .map((t) => `<gg:wdgt type="${t}"></gg:wdgt>`)

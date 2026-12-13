@@ -23,16 +23,19 @@ export const isMath = (r: NotesRun): r is NotesMath => typeof r === "object" && 
 // ---- Model → editor HTML
 
 /**
- * A maths box: its input (editable) and result. The box itself isn't
- * editable text, so the caret steps over it; a zero-width space after it
- * gives the caret somewhere to land at the end of a line.
+ * A maths box: its input and result as linear text (data-in, data-out: what's
+ * saved and evaluated), and the places the page draws them in 2D (data-view,
+ * data-view-out). The input text holds the caret while the box is edited but
+ * isn't seen; the page's 2D editor is. The box itself isn't editable text, so
+ * the caret steps over it; a zero-width space after it gives the caret
+ * somewhere to land at the end of a line.
  */
 export function mathBoxHtml(r: NotesMath, mark = false): string {
   const flags = `${r.approx ? " data-approx" : ""}${r.hideIn ? " data-hide-in" : ""}${r.hideOut ? " data-hide-out" : ""}${r.inactive ? " data-inactive" : ""}${r.warn ? ` data-warn="${esc(r.warn)}"` : ""}${mark ? " data-new" : ""}`;
   return (
     `<span data-math${flags} contenteditable="false" class="nb-box nb-math">` +
-    `<span data-in contenteditable="true" spellcheck="false">${esc(r.math)}</span>` +
-    `<span data-out${r.out?.startsWith("Error") ? " data-error" : ""}>${r.out !== undefined ? esc(r.out) : ""}</span></span>​`
+    `<span data-in contenteditable="true" spellcheck="false">${esc(r.math)}</span><span data-view></span>` +
+    `<span data-out${r.out?.startsWith("Error") ? " data-error" : ""}>${r.out !== undefined ? esc(r.out) : ""}</span><span data-view-out></span></span>​`
   );
 }
 

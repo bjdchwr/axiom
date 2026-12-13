@@ -158,6 +158,20 @@ describe("readGeoGrapher on a Geometry page", () => {
     expect(zoomed.view.y).toBeCloseTo(60 - 16 / 3 - 50);
   });
 
+  it("opens on the card's zoom, rscl, whatever it is; a scle other than 1 shows zoom 2 whatever rscl says", () => {
+    const view = (fig: Record<string, string>) => readGeoGrapher(plane({ mode: "2", vpx: "34", vpy: "60", ...fig })).view;
+    expect(view({ scle: "1", rscl: "1.5" }).w).toBeCloseTo(32 / 1.5);
+    expect(view({ scle: "1", rscl: "1.5" }).x).toBeCloseTo(34 + 16 / 1.5 - 50);
+    expect(view({ scle: "1", rscl: "0.25" }).w).toBeCloseTo(128);
+    expect(view({ scle: "1", rscl: "10" }).w).toBeCloseTo(3.2);
+    expect(view({ rscl: "0.5" }).w).toBeCloseTo(64);
+    // What the handheld did with these files: 1.5 counts as 1, and 2, 3 or 0.5 shows zoom 2.
+    expect(view({ scle: "1.5", rscl: "0.5" }).w).toBeCloseTo(64);
+    expect(view({ scle: "2", rscl: "1.5" }).w).toBe(16);
+    expect(view({ scle: "3" }).w).toBe(16);
+    expect(view({ scle: "0.5" }).w).toBe(16);
+  });
+
   it("keeps midpoints, bisectors and crossings built on segments and points", () => {
     const g = readGeoGrapher([
       ...plane(),

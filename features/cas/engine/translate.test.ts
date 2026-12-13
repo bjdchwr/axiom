@@ -38,3 +38,12 @@ describe("a quote inside a string", () => {
   // The handheld's "a""b" is the string a"b; Giac takes it with the quote escaped.
   it("goes to Giac escaped", () => expect(giac('"a""b"')).toBe('"a\\"b"'));
 });
+
+describe("& between strings", () => {
+  // Giac's + would also join a number ("ab"+3 is "ab3"); the handheld refuses anything but two strings.
+  it("joins two strings and refuses anything else as Giac's error", () => {
+    const out = giac('"ab"&s');
+    expect(out).toContain('type(p_)==DOM_STRING and type(q_)==DOM_STRING,p_+q_,error("Wrong kind of input")');
+    expect(out).toContain('("ab",s)');
+  });
+});

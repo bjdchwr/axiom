@@ -4,7 +4,7 @@ import { newPage, type ListsPage } from "../state/document";
 import { rowText } from "../math/editor";
 import { rowToLinear } from "../math/tree";
 import { listsContextMenu } from "./lists-menu";
-import { blockCells, cellLine, columnRefs, columnsUsed, deleteCell, setStatColumns, shiftRefs, startFill, startMove, startResize, widthOf, copyCells, pasteCells, displayRow, editingFormula, formulaConflicts, insertCell, listsKey, resolveConflicts, recalc, splitList, withRefs, fillRange, heightOf, typedNumberShown, startRange, startRowResize, type Evaluate } from "./sheet";
+import { blockCells, cellLine, columnRefs, setCellColour, styleAt, columnsUsed, deleteCell, setStatColumns, shiftRefs, startFill, startMove, startResize, widthOf, copyCells, pasteCells, displayRow, editingFormula, formulaConflicts, insertCell, listsKey, resolveConflicts, recalc, splitList, withRefs, fillRange, heightOf, typedNumberShown, startRange, startRowResize, type Evaluate } from "./sheet";
 
 const page = () => newPage("lists") as ListsPage;
 const type = (p: ListsPage, s: string) => [...s].reduce((q, c) => listsKey(q, { k: "char", c }).page, p);
@@ -327,5 +327,60 @@ describe("a block of cells", () => {
     const p = pasteCells({ ...grid(), sel: { row: 4, col: 1 }, block: { row: 3, col: 0 } }, [["9"]]);
     expect(p.cols[0]!.cells[1]).toBe("9");
     expect(p.block).toBeUndefined();
+  });
+});
+
+describe("Color ▸ Fill Color and Text Color", () => {
+  const RED = "#ff0000";
+  const BLUE = "#0000ff";
+  const YELLOW = "#ffff00";
+  const at = (p: ListsPage, row: number, col: number) => styleAt(p, row, col);
+  const colour = (p: ListsPage, sel: { row: number; col: number }, pick: ListsPage["pick"], kind: "fill" | "text", c: string) =>
+    setCellColour({ ...p, sel, pick, block: undefined }, kind, c);
+
+  it("colours a picked column all the way down, but not its name or formula cell", () => {
+    const p = colour(page(), { row: 0, col: 2 }, "col", "fill", YELLOW);
+    expect([at(p, 2, 2)?.fill, at(p, 500, 2)?.fill, at(p, 0, 2), at(p, 1, 2), at(p, 2, 1)]).toEqual([YELLOW, YELLOW, undefined, undefined, undefined]);
+  });
+
+  it("puts a cell's own colour over its row's, and its row's over its column's", () => {
+    let p = colour(page(), { row: 0, col: 2 }, "col", "fill", YELLOW);
+    p = colour(p, { row: 4, col: 0 }, "row", "fill", RED);
+    p = colour(p, { row: 4, col: 1 }, undefined, "fill", BLUE);
+    expect([at(p, 4, 0)?.fill, at(p, 4, 1)?.fill, at(p, 4, 2)?.fill, at(p, 5, 2)?.fill]).toEqual([RED, BLUE, RED, YELLOW]);
+  });
+
+  it("takes a column coloured after a row out of the row, and its colour off the column's cells", () => {
+    let p = colour(page(), { row: 4, col: 0 }, "row", "fill", RED);
+    p = colour(p, { row: 6, col: 2 }, undefined, "fill", BLUE);
+    p = colour(p, { row: 6, col: 2 }, undefined, "text", RED);
+    p = colour(p, { row: 0, col: 2 }, "col", "fill", YELLOW);
+    expect([at(p, 4, 2)?.fill, at(p, 4, 3)?.fill, at(p, 6, 2)]).toEqual([YELLOW, RED, { fill: YELLOW, text: RED }]);
+    expect(p.rowStyles?.[4]?.fillOff).toEqual([2]);
+    // Taking the column's colour off leaves that cell of the row plain too, as on the handheld.
+    p = colour(p, { row: 0, col: 2 }, "col", "fill", "");
+    expect([at(p, 4, 2), at(p, 4, 0)?.fill]).toEqual([undefined, RED]);
+  });
+
+  it("takes a row's colour off the cells of that row", () => {
+    let p = colour(page(), { row: 5, col: 1 }, undefined, "fill", BLUE);
+    p = colour(p, { row: 5, col: 0 }, "row", "fill", RED);
+    expect(at(p, 5, 1)?.fill).toBe(RED);
+    expect(p.styles?.["1:5"]).toBeUndefined();
+  });
+
+  it("makes None White on a cell its row or column would still fill, and plain elsewhere", () => {
+    let p = colour(page(), { row: 0, col: 2 }, "col", "fill", YELLOW);
+    p = colour(p, { row: 3, col: 2 }, undefined, "fill", "");
+    p = colour(p, { row: 2, col: 0 }, undefined, "fill", RED);
+    p = colour(p, { row: 2, col: 0 }, undefined, "fill", "");
+    expect([at(p, 3, 2)?.fill, at(p, 2, 0), p.styles?.["0:2"]]).toEqual(["#ffffff", undefined, undefined]);
+  });
+
+  it("colours every cell of a block, and nothing from the name or formula row", () => {
+    const block = setCellColour({ ...page(), sel: { row: 2, col: 0 }, block: { row: 3, col: 1 } }, "text", BLUE);
+    expect(["0:2", "1:2", "0:3", "1:3"].map((k) => block.styles?.[k]?.text)).toEqual([BLUE, BLUE, BLUE, BLUE]);
+    const header = colour(page(), { row: 0, col: 0 }, undefined, "fill", RED);
+    expect(header.styles ?? {}).toEqual({});
   });
 });

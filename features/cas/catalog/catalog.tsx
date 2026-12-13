@@ -131,7 +131,11 @@ const SYMBOLS = [
   "μ",
   "σ",
   "Δ",
+  // Strings are joined with & ("ab"&"cd"), which no key types: the handheld keeps it in this palette.
+  "&",
   "@",
+  // # is here on the handheld too, and the ?! panel no longer has it.
+  "#",
   "_",
 ];
 const SYMBOL_CELLS: GridCell[] = SYMBOLS.map((c) => ({

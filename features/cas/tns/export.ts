@@ -36,6 +36,7 @@ import { parseValues } from "../data/plot";
 import { settingsFields } from "../state/doc-settings";
 import { columnList, SETTING_TAGS, textHash, TI_WIDTH_CQW } from "./import";
 import { DEFAULT_WIDTH } from "../lists/sheet";
+import { readTiColour, tiColourXml } from "./lists-colour";
 import { LAYOUTS } from "../state/layout";
 import { toTiChars, toTiText, withTiConstants } from "./ti-text";
 import { astToRow, chars, rowToLinear, type Row } from "../math/tree";
@@ -280,8 +281,15 @@ const guid = () => Array.from(crypto.getRandomValues(new Uint8Array(16)), (b) =>
 /** A cell's value as TI keeps it: a cell in error is the text "#ERR", as TI writes one. */
 const cellData = (v: string) => (v === "Error" ? '"#ERR"' : toTiChars(v));
 
-/** A Lists page's kept <tb:color>, if it is one: TI's colour block, its text never anything but hex and base64. */
-const tiColor = (x: string | undefined) => (x && /^<tb:color\b[^<>]*>(?:<tb:(columns|cells)>[0-9A-Za-z+/=]*<\/tb:\1>|<tb:(columns|cells)\/>)*<\/tb:color>$/.test(x) ? x : "");
+/**
+ * A Lists page's colours as TI's <tb:color> (tns/lists-colour.ts), which the handheld writes even
+ * with nothing coloured. A page kept from before Axiom read colours holds the file's whole block.
+ */
+function listsColour(p: Extract<Page, { kind: "lists" }>): string {
+  const legacy = p.tiColor && /^<(?:\w+:)?color\b/.test(p.tiColor) ? readTiColour(p.tiColor) : null;
+  const own = p.styles || p.colStyles || p.rowStyles;
+  return tiColourXml(legacy && !own ? legacy : p, legacy ? legacy.extra : p.tiColor);
+}
 
 function listsCard(p: Extract<Page, { kind: "lists" }>): string {
   const cols = p.cols
@@ -312,8 +320,8 @@ function listsCard(p: Extract<Page, { kind: "lists" }>): string {
   return (
     `${CARD}<wdgt xmlns:tb="urn:tabulator" type="tabulator" ver="1.0"><tb:mFlags>1024</tb:mFlags><tb:value>2</tb:value><tb:cry>0</tb:cry>` +
     `<tb:legal>none</tb:legal><tb:schk>false</tb:schk><tb:guid>${p.tiGuid && /^[0-9A-F]{32}$/i.test(p.tiGuid) ? p.tiGuid : guid()}</tb:guid><tb:showingLnS>1</tb:showingLnS>` +
-    // The colours a .tns brought, after the table as TI writes them; only a well-formed <tb:color> goes back.
-    `<tb:table><tb:rowHeights></tb:rowHeights><tb:columns>${cols}</tb:columns></tb:table>${tiColor(p.tiColor)}</wdgt></card>`
+    // The cells', columns' and rows' colours after the table, as TI writes them.
+    `<tb:table><tb:rowHeights></tb:rowHeights><tb:columns>${cols}</tb:columns></tb:table>${listsColour(p)}</wdgt></card>`
   );
 }
 
