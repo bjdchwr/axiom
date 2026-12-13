@@ -1380,13 +1380,24 @@ async function decide(raw: string, giac: Giac): Promise<string> {
  * completeSquare in several variables, or in a power: each variable's
  * square is completed in turn on what the last left over, so
  * x²+4x+y²+6y+3=0 is (x+2)²+(y+3)²=10 and x⁶+2x³+3 in x³ is (x³+1)²+2.
- * One plain variable is left to the single-variable path.
+ * An equation keeps what's left on the right, as checked on a real CX II
+ * CAS: x²+2x=y in x is (x+1)²=y+1. One plain variable with only numbers
+ * besides is left to the single-variable path; with other names in it
+ * (a·x²+b, which has no square to complete and stays as it is) it's done here.
  */
 async function completeSquares(input: Extract<Ast, { k: "call" }>, giac: Giac, settings: Settings): Promise<Ast | null> {
   const [e, ...rest] = input.args;
   if (!e || !rest.length) return null;
   const vars = rest.length === 1 && rest[0]!.k === "list" ? rest[0]!.items : rest;
-  if (vars.length === 1 && vars[0]!.k === "sym") return null;
+  if (vars.length === 1 && vars[0]!.k === "sym") {
+    const only = vars[0]!.name;
+    let others = false;
+    mapAst(e, (x) => {
+      if (x.k === "sym" && x.name !== only) others = true;
+      return x;
+    });
+    if (!others) return null;
+  }
   const t = (a: Ast) => translate(a, settings).giac;
   const equation = e.k === "bin" && e.op === "=";
   let D = equation ? `(${t(e.a)})-(${t(e.b)})` : t(e);
@@ -1413,11 +1424,13 @@ async function completeSquares(input: Extract<Ast, { k: "call" }>, giac: Giac, s
     D = (await giac(`expand((${D})-(${a})*${v}^2-(${b})*${v}-(${b})^2/(4*(${a})))`)).trim();
   }
   if (!squares.length) return null;
-  let raw = (await giac(`${squares.join("+")}+(${D})`)).trim();
+  // What's left over is one fraction, as the handheld writes it: a·(x+b/(2·a))²+(4·a·c−b²)/(4·a).
+  const left = (await giac(`normal(${equation ? `-(${D})` : D})`)).trim();
+  let raw = (await giac(equation ? `${squares.join("+")}=${left}` : `${squares.join("+")}+(${left})`)).trim();
   // Giac may append its decimal value ("…=3·(x+0.666667)²…"); the exact part comes first.
-  raw = raw.replace(/=[^=]*\d\.\d[^=]*$/, "");
+  raw = equation ? raw.replace(/(=[^=]*)=[^=]*\d\.\d[^=]*$/, "$1") : raw.replace(/=[^=]*\d\.\d[^=]*$/, "");
   if (back.length) raw = (await giac(`subst(${raw},[${back.join(",")}])`)).trim();
-  return format(raw, { hint: equation ? "completesq" : "plain", digits: settings.digits });
+  return format(raw, { hint: "plain", digits: settings.digits });
 }
 
 /** Giac's record of the functions whose bodies call other user functions: ["g","<source, base64>",…]. */

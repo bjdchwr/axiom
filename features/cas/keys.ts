@@ -32,6 +32,8 @@ export type Key =
   | { k: "ctxmenu" }
   /** The var key: the problem's variables to pick from. */
   | { k: "vars" }
+  /** ctrl then the decimal point: capture, which gives each Manual Data Capture column its variable's value now (Ctrl+.). */
+  | { k: "capture" }
   | { k: "doc" }
   | { k: "clear" }
   | { k: "insertPage" }
@@ -96,6 +98,8 @@ export function keyFromEvent(e: KeyboardEvent | ReactKeyboardEvent): Key | null 
         return { k: "homeScreen" };
       case "s":
         return { k: "save" };
+      case ".":
+        return { k: "capture" };
       default:
         return null;
     }

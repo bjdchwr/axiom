@@ -361,7 +361,14 @@ export function translate(input: Ast, settings: Ctx): Translation {
       if (ast.k === "bin" && ast.op === "|") {
         const v = vars?.[0] ?? "x";
         const cond = toGiac(ast.b, settings);
-        const roots = `flatten([${toGiac(core, settings)}])`;
+        // Between two bounds (Solve Numerically's Lower and Upper) the interval is searched too, whatever the guess:
+        // nSolve(x²=4,x=1)|−5≤x≤0 is −2., as checked on a real CX II CAS.
+        const c = ast.b;
+        const within =
+          core.args[0] && c.k === "bin" && (c.op === "≤" || c.op === "<") && c.a.k === "bin" && (c.a.op === "≤" || c.a.op === "<") && c.a.b.k === "sym" && c.a.b.name === v
+            ? `,fsolve(${toGiac(core.args[0], settings)},${v}=${toGiac(c.a.a, settings)}..${toGiac(c.b, settings)})`
+            : "";
+        const roots = `flatten([${toGiac(core, settings)}${within}])`;
         return { giac: `select(t_->evalb(subst(${cond},${v}=t_)),${roots})`, hint, vars, ...flags };
       }
     } else if (core.f === "completeSquare" && core.args[0]?.k === "bin" && core.args[0].op === "=") {
@@ -1138,10 +1145,11 @@ function exactCall(f: string, args: Ast[], ctx: Ctx): string {
     case "zeros":
     case "cZeros": {
       // zeros({e1,e2},{x,y}): every expression equal to 0, as a system. Giac's zeros takes one expression.
+      // zeros(x+y,{x,y}) too, one expression in several variables: a row per solution, [−c1 c1], as checked on a real CX II CAS.
       const [exprs, target] = args;
-      if (exprs?.k === "list" && target?.k === "list") {
+      if (exprs && target?.k === "list") {
         const gf = f === "zeros" ? "solve" : "csolve";
-        return g("normal", g(gf, `[${exprs.items.map(t).join(",")}]`, `[${target.items.map(t).join(",")}]`));
+        return g("normal", g(gf, `[${(exprs.k === "list" ? exprs.items : [exprs]).map(t).join(",")}]`, `[${target.items.map(t).join(",")}]`));
       }
       return g(f, ...A);
     }

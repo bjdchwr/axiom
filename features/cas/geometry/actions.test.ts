@@ -101,6 +101,13 @@ describe("the selected object's context menu", () => {
     expect(SELECTION_ACTION.test("geoColour:fill:#ff0000")).toBe(true);
     expect(SELECTION_ACTION.test("geoClear")).toBe(false);
   });
+  it("pins and colours everything selected at once (the ctrl menu with several selected)", () => {
+    const pinned = selectionAction(page(null, ["A", "B"]), "geoPin");
+    expect(pinned.pinned).toEqual(["A", "B"]);
+    expect(selectionAction(pinned, "geoPin").pinned).toEqual([]);
+    const coloured = selectionAction(page(null, ["A", "s1"]), "geoColour:line:#ff0000");
+    expect(coloured.objects.filter((o) => o.attrs?.colour === "#ff0000").map((o) => o.id)).toEqual(["A", "s1"]);
+  });
 });
 
 describe("the assistant's Calculate and Redefine (construct_geometry)", () => {

@@ -4,7 +4,7 @@ import { newPage, type ListsPage } from "../state/document";
 import { rowText } from "../math/editor";
 import { rowToLinear } from "../math/tree";
 import { listsContextMenu } from "./lists-menu";
-import { blockCells, cellLine, columnRefs, columnsUsed, deleteCell, setStatColumns, shiftRefs, startFill, startMove, startResize, widthOf, copyCells, pasteCells, displayRow, editingFormula, formulaConflicts, insertCell, listsKey, resolveConflicts, recalc, splitList, withRefs, fillRange, heightOf, typedNumberShown, startRange, startRowResize, startTableResize, tableResizeKey, maximizeTableColumn, fitTableColumn, type Evaluate } from "./sheet";
+import { blockCells, cellLine, columnRefs, columnsUsed, deleteCell, setStatColumns, shiftRefs, startFill, startMove, startResize, widthOf, copyCells, pasteCells, displayRow, editingFormula, formulaConflicts, insertCell, listsKey, resolveConflicts, recalc, splitList, withRefs, fillRange, heightOf, typedNumberShown, startRange, startRowResize, type Evaluate } from "./sheet";
 
 const page = () => newPage("lists") as ListsPage;
 const type = (p: ListsPage, s: string) => [...s].reduce((q, c) => listsKey(q, { k: "char", c }).page, p);
@@ -279,13 +279,13 @@ describe("select formula range, row height and column modes", () => {
     expect(r.page.cols[0]!.values).toEqual(["1.", "0.5"]);
     expect(r.definitions).toContain("aa:={1,1/2}");
   });
-  it("never works a Data Capture column out again, and shows its formula on the formula row", async () => {
+  it("never works a Data Capture column out again, and shows its formula on the formula row, the variable quoted", async () => {
     const seen: string[] = [];
     const run: Evaluate = async (text) => (seen.push(text), fake(text));
     const p: ListsPage = { ...page(), cols: [{ capture: "=capture(w,0)", cells: ["=4"] }] };
     const r = await recalc(p, run);
     expect(seen.some((t) => t.includes("capture"))).toBe(false);
-    expect(rowToLinear(displayRow(p, 1, 0))).toBe("=capture(w,0)");
+    expect(rowToLinear(displayRow(p, 1, 0))).toBe("=capture('w,0)");
     expect(r.page.cols[0]!.values).toEqual([""]);
   });
   it("works a column's formulas out exactly or approximately when Data ▸ says so", async () => {
@@ -295,25 +295,6 @@ describe("select formula range, row height and column modes", () => {
     await recalc(p, run);
     expect(seen).toContain("approx(1/3)");
     expect(seen).toContain("exact(1/3)");
-  });
-});
-
-describe("function table resize", () => {
-  const table = (): ListsPage => ({ ...page(), table: { start: 0, step: 1, col: 1 } });
-  it("widens the picked column with ► and puts it back with Esc", () => {
-    let p = startTableResize(table());
-    p = tableResizeKey(p, { k: "right" }, 2)!;
-    expect(p.table!.widths![1]).toBeCloseTo(97 / 3 + 2);
-    const kept = tableResizeKey(p, { k: "enter" }, 2)!;
-    expect(kept.table!.resize).toBeUndefined();
-    expect(kept.table!.widths![1]).toBeCloseTo(97 / 3 + 2);
-    const back = tableResizeKey(p, { k: "esc" }, 2)!;
-    expect(back.table!.widths![1]).toBeUndefined();
-  });
-  it("maximizes and fits a column", () => {
-    expect(maximizeTableColumn(table()).table!.widths![1]).toBe(88);
-    expect(fitTableColumn(table(), 0, 4).table!.widths![0]).toBe(23);
-    expect(tableResizeKey(table(), { k: "right" }, 2)).toBeNull();
   });
 });
 

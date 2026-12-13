@@ -10,8 +10,9 @@ import type { CasDocument } from "./document";
  */
 // A Lists column's values are worked out again from its cells and formulas whenever the sheet
 // recalculates (as an opened file's sheet does at once): a change there alone isn't the student's.
+// Nor is moving a Graphs page's pointer with the arrows, or what's selected there by clicking.
 const content = (p: CasDocument["pages"][number]) =>
-  JSON.stringify(p.kind === "lists" ? { ...p, cols: p.cols.map(({ values: _v, ...c }) => c) } : p);
+  JSON.stringify(p.kind === "lists" ? { ...p, cols: p.cols.map(({ values: _v, ...c }) => c) } : p.kind === "graphs" ? { ...p, ptr: undefined, picked: undefined } : p);
 
 export function changesContent(prev: CasDocument, next: CasDocument): boolean {
   if (prev === next) return false;

@@ -5,7 +5,9 @@ import { parse } from "../math/ast";
 import * as E from "../math/editor";
 import { astToRow, chars, rowToLinear } from "../math/tree";
 import type { GraphsPage } from "../state/document";
-import { autoScale, isPar, zoomAbout, type AnalyzeKind, type TraceStop } from "./model";
+import { boxWindow, fnName, isPar, pixelAt, pixelOf, PLOT_PX, snapToPixel, zoomAbout, type AnalyzeKind, type TraceStop } from "./model";
+import { openTable, sortFns, tableKey, type TableFn, type TableResult } from "../table/fn-table";
+import { graph3dKey, picked3d } from "./view3d";
 
 /**
  * The Graphs page's response to a key. Defining a function and finishing an
@@ -117,6 +119,14 @@ export function openPSurface(p: GraphsPage, n = Math.max(0, ...(p.psurfaces ?? [
   return { ...p, editing: n, entryKind: "zp", parDraft: { field: 0, rows: [...rows, []], range }, edit: E.setRow(rows[0]!), tool: null };
 }
 
+/** The 3D context menu's Edit Relation: the picked surface (view3d.ts) back in its entry line. */
+export function editPicked3d(p: GraphsPage): GraphsPage {
+  const m = /^(z|xp)(\d+)$/.exec(picked3d(p) ?? "");
+  if (!m) return p;
+  const q = { ...p, view3d: { ...p.view3d, mode: undefined } };
+  return m[1] === "z" ? openSurface(q, Number(m[2])) : openPSurface(q, Number(m[2]));
+}
+
 const nextSeq = (p: GraphsPage) => Math.max(0, ...(p.sequences ?? []).map((s) => s.n)) + 1;
 
 /** Open the sequence entry line on u(n): the term, the initial terms, then nmin ≤ n ≤ nmax and nstep (1 to 99 in steps of 1, as on the handheld). */
@@ -189,9 +199,14 @@ export function graphKey(
   const visible = p.functions.filter((f) => !f.hidden).map((f) => f.n);
   const step = p.traceStep ?? (p.window.xmax - p.window.xmin) / 100;
 
-  // Ctrl+T: the table opens with the keys, as on the handheld; closing it gives them back to the graph.
-  if (key.k === "table") return done({ table: !p.table, tableFocus: !p.table });
-  if (p.table && p.tableFocus) return { page: tableKey(p, key), effect: null };
+  // Ctrl+T: the table opens with the keys and a column for each function shown; closing it gives them back
+  // to the graph and forgets the table. With nothing graphed it doesn't open (checked on a real CX II CAS).
+  if (key.k === "table") {
+    if (p.table) return done({ table: false, tableFocus: false, tableState: undefined });
+    if (!p.functions.some((f) => f.text.trim() !== "")) return done({});
+    return done({ table: true, tableFocus: true, tableState: openTable(pageTableFns(p).map((f) => f.label), []) });
+  }
+  if (p.table && p.tableFocus) return { page: graphTableKey(p, key).page, effect: null };
 
   if (p.zoomBox) return { page: zoomBoxKey(p, key), effect: null };
   if (p.mathDraw && key.k === "esc") return done({ mathDraw: undefined });
@@ -374,21 +389,18 @@ export function graphKey(
     }
   }
 
-  // 3D Graphing: the arrows turn the view; Enter, Tab or typing opens the z entry line.
+  // 3D Graphing: the arrows turn the view and the menus' letter keys work (view3d.ts); Enter, Tab or typing opens the z entry line.
   if (p.view === "3d") {
-    const v = { yaw: -0.7, pitch: 0.55, ...p.view3d };
+    const own = graph3dKey(p, key);
+    if (own) return { page: own, effect: null };
+    // Opening the entry line ends a running tool (z Trace, Auto Rotation), as on the handheld.
+    const q = p.view3d?.mode ? { ...p, view3d: { ...p.view3d, mode: undefined } } : p;
     switch (key.k) {
-      case "left":
-      case "right":
-        return done({ view3d: { ...v, yaw: v.yaw + (key.k === "left" ? -0.12 : 0.12) } });
-      case "up":
-      case "down":
-        return done({ view3d: { ...v, pitch: Math.max(-1.5, Math.min(1.5, v.pitch + (key.k === "up" ? 0.12 : -0.12))) } });
       case "tab":
       case "enter":
-        return { page: openSurface(p), effect: null };
+        return { page: openSurface(q), effect: null };
       case "char":
-        return graphKey(openSurface(p), key, taken);
+        return graphKey(openSurface(q), key, taken);
       default:
         return done({});
     }
@@ -403,15 +415,40 @@ export function graphKey(
     case "char":
       // Typing with the entry line hidden opens it, as on the handheld.
       return graphKey(openEntry(p, nextFree(p, taken)), key, taken);
+    case "left":
+    case "right":
+    case "up":
+    case "down":
+      return done({ ptr: movePointer(p.ptr, key.k) });
     default:
       return done({});
   }
 }
 
-/** Zoom – Box: the crosshair starts in the middle of the window. */
+/**
+ * With the entry line hidden, the arrows move the pointer over the graph, as
+ * the handheld's touchpad does: from the middle, a fortieth of the screen a
+ * press, kept on the screen. Its place is in fractions of the graph's width
+ * and height, from the top left.
+ */
+export function movePointer(at: { x: number; y: number } | undefined, k: "left" | "right" | "up" | "down"): { x: number; y: number } {
+  const { x, y } = at ?? { x: 0.5, y: 0.5 };
+  const step = 1 / 40;
+  const clamp = (v: number) => Math.min(0.995, Math.max(0, Math.round(v * 1000) / 1000));
+  if (k === "left" || k === "right") return { x: clamp(x + (k === "left" ? -step : step)), y };
+  return { x, y: clamp(y + (k === "up" ? -step : step)) };
+}
+
+/**
+ * Zoom – Box: the pointer starts where it was (the middle, if it hasn't been
+ * moved), on a whole pixel, and asks for the 1st corner (checked on a real CX
+ * II CAS).
+ */
 export function startZoomBox(p: GraphsPage): GraphsPage {
   const w = p.window;
-  return { ...p, tool: null, editing: null, zoomBox: { x: (w.xmin + w.xmax) / 2, y: (w.ymin + w.ymax) / 2 } };
+  const at = p.ptr ?? { x: 0.5, y: 0.5 };
+  const [x, y] = pixelAt(w, Math.round(at.x * PLOT_PX.w), Math.round(at.y * PLOT_PX.h));
+  return { ...p, tool: null, editing: null, zoomBox: { x, y } };
 }
 
 /**
@@ -420,7 +457,7 @@ export function startZoomBox(p: GraphsPage): GraphsPage {
  * esc, as the handheld's does (checked on a real CX II CAS).
  */
 export function startZoomAt(p: GraphsPage, factor: number): GraphsPage {
-  const s = startZoomBox(p);
+  const s = startZoomBox({ ...p, ptr: undefined });
   return { ...s, zoomBox: { ...s.zoomBox!, factor } };
 }
 
@@ -429,9 +466,15 @@ export function zoomBoxAt(p: GraphsPage, x: number, y: number): GraphsPage {
   const b = p.zoomBox;
   if (!b) return p;
   if (b.factor) {
-    const window = zoomAbout(p.window, x, y, b.factor);
+    // About the pointer, which is always on a whole pixel.
+    const window = zoomAbout(p.window, ...snapToPixel(p.window, x, y), b.factor);
     // The window Zoom – In or Out leaves is the one Zoom – User goes back to (checked on a real CX II CAS).
     return { ...p, window, userWindow: window, zoomBox: { ...b, x: (window.xmin + window.xmax) / 2, y: (window.ymin + window.ymax) / 2 } };
+  }
+  if (!b.first && !b.select) {
+    // The handheld's pointer is always on a whole pixel, and so is the corner it sets.
+    const [sx, sy] = snapToPixel(p.window, x, y);
+    return { ...p, zoomBox: { ...b, x: sx, y: sy, first: { x: sx, y: sy } } };
   }
   if (!b.first) return { ...p, zoomBox: { ...b, x, y, first: { x, y } } };
   const [xmin, xmax] = [Math.min(b.first.x, x), Math.max(b.first.x, x)];
@@ -443,18 +486,26 @@ export function zoomBoxAt(p: GraphsPage, x: number, y: number): GraphsPage {
     const texts = (p.texts ?? []).flatMap((t, i) => (inside(t.x, t.y) ? [i] : []));
     return { ...p, zoomBox: undefined, selected: marks.length || texts.length ? { marks, texts } : undefined };
   }
-  // A box with no width or height leaves the window as it was.
-  if (xmax - xmin < 1e-9 || ymax - ymin < 1e-9) return { ...p, zoomBox: undefined };
-  const window = { xmin, xmax, ymin, ymax, xscl: autoScale(xmin, xmax), yscl: autoScale(ymin, ymax, "y") };
-  return { ...p, zoomBox: undefined, window, userWindow: window };
+  // The tool stays after a zoom, asking for the 1st corner again with the pointer where it was on the
+  // screen; a box with no width or height leaves the window as it was (checked on a real CX II CAS).
+  const window = boxWindow(p.window, b.first, { x, y });
+  if (!window) return { ...p, zoomBox: { x, y } };
+  const [px, py] = pixelOf(p.window, x, y);
+  const [nx, ny] = pixelAt(window, px, py);
+  return { ...p, zoomBox: { x: nx, y: ny }, window, userWindow: window };
 }
 
-/** Zoom – Box's keys: the arrows move the crosshair a fiftieth of the window, Enter sets a corner, esc cancels. */
+/**
+ * Zoom – Box's keys: the arrows move the pointer a fortieth of the screen in
+ * whole pixels (8 across, 5 down), as the free pointer moves; Enter sets a
+ * corner; esc leaves the tool, dropping a box half drawn (checked on a real CX
+ * II CAS). Zoom – In and Out and Select ▸ Region use the same pointer.
+ */
 function zoomBoxKey(p: GraphsPage, key: Key): GraphsPage {
   const b = p.zoomBox!;
   const w = p.window;
-  const dx = (w.xmax - w.xmin) / 50;
-  const dy = (w.ymax - w.ymin) / 50;
+  const dx = (Math.round(PLOT_PX.w / 40) * (w.xmax - w.xmin)) / PLOT_PX.w;
+  const dy = (Math.round(PLOT_PX.h / 40) * (w.ymax - w.ymin)) / PLOT_PX.h;
   switch (key.k) {
     case "left":
       return { ...p, zoomBox: { ...b, x: b.x - dx } };
@@ -503,7 +554,7 @@ function traceTargets(p: GraphsPage): { kind: "fn" | "rel" | "par"; n: number; p
 }
 
 /** Where Graph Trace starts on a parametric curve (t = 0.608 on 0 ≤ t ≤ 6.28, as on the handheld). */
-const parStart = (c: { tmin: number; tmax: number }) => c.tmin + (c.tmax - c.tmin) * 0.0968;
+export const parStart = (c: { tmin: number; tmax: number }) => c.tmin + (c.tmax - c.tmin) * 0.0968;
 
 /**
  * Start an Analyze Graph tool, or Graph Trace, on the first visible function
@@ -543,17 +594,19 @@ export function startTool(p: GraphsPage, id: string): GraphsPage {
   return { ...p, editing: null, tool: { kind: "bounds", type, fn, stage, x: left } };
 }
 
+/** The page's own functions for its table (the shell passes the whole problem's, Calculator's too). */
+export const pageTableFns = (p: GraphsPage): TableFn[] =>
+  p.functions.filter((f) => !f.hidden && f.text.trim() !== "").map((f) => ({ name: fnName(p.id, f.n), label: `f${f.n}`, n: f.n, text: f.text }));
+
 /**
- * A key while the split-screen table has the keys: ▲ ▼ scroll it a step at
- * a time (the rows above x = 0 too, as the handheld's table scrolls back);
- * the graph beside it takes nothing until the focus goes back to it.
+ * A key while the split-screen table has the keys (table/fn-table.ts):
+ * the graph beside it takes nothing until the focus goes back to it. Esc
+ * hands the keys back to the graph, the table staying open (Ctrl+Tab does
+ * the same), unless the table has something of its own to close first.
  */
-export function tableKey(p: GraphsPage, key: Key): GraphsPage {
-  const step = p.tableStep ?? 1;
-  const start = p.tableStart ?? 0;
-  if (key.k === "down") return { ...p, tableStart: Number((start + step).toPrecision(12)) };
-  if (key.k === "up") return { ...p, tableStart: Number((start - step).toPrecision(12)) };
-  // Esc hands the keys back to the graph, the table staying open (Ctrl+Tab does the same).
-  if (key.k === "esc") return { ...p, tableFocus: false };
-  return p;
+export function graphTableKey(p: GraphsPage, key: Key, fns: TableFn[] = sortFns(pageTableFns(p))): { page: GraphsPage } & Omit<TableResult, "t"> {
+  const t = p.tableState ?? openTable(pageTableFns(p).map((f) => f.label), []);
+  if (key.k === "esc" && t.pick === undefined && !t.edit && !t.resize) return { page: { ...p, tableFocus: false } };
+  const { t: next, ...rest } = tableKey(t, key, fns);
+  return { page: next === p.tableState ? p : { ...p, tableState: next }, ...rest };
 }

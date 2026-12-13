@@ -2,6 +2,8 @@
 import { describe, expect, it } from "vitest";
 import {
   autoBins,
+  axisMarks,
+  plotMargins,
   boxPlot,
   categoryCounts,
   columnOrder,
@@ -295,5 +297,70 @@ describe("Analyze labels", () => {
     expect(residualSource({ regression: "LinRegMx", movable: { m: 1, b: 0 }, lastAdded: "movable" })).toBe("movable");
     expect(residualSource({ functions: ["x"], lastAdded: "values" })).toBe("functions");
     expect(residualSource({ movable: { m: 0, b: 0, vx: 3 } })).toBe(null);
+  });
+});
+
+describe("axis ticks", () => {
+  // A number's ink in the handheld's pixels: digits 8, a point 4, a minus 8, less a pixel.
+  const labelWidth = (s: string) => [...s].reduce((n, c) => n + (c === "." ? 4 : c === "%" ? 12 : 8), -1);
+  const numbered = (m: { at: number; label?: string }[]) => m.filter((t) => t.label).map((t) => t.label);
+  const at = (m: { at: number }[]) => m.map((t) => t.at);
+
+  it("numbers every tick when there's room across, with the step's decimals", () => {
+    // A scatter plot's x-axis of 1…5 (checked on a real CX II CAS).
+    const m = axisMarks(0.6, 5.4, 265, { vertical: false, labelWidth });
+    expect(at(m)).toEqual([1, 1.5, 2, 2.5, 3, 3.5, 4, 4.5, 5]);
+    expect(numbered(m)).toEqual(["1.0", "1.5", "2.0", "2.5", "3.0", "3.5", "4.0", "4.5", "5.0"]);
+  });
+
+  it("numbers every other tick when the numbers would touch, from the first", () => {
+    // A dot plot of 1…7 along x: numbers at 0.5, 1.5 …, bare ticks between.
+    const m = axisMarks(0.4, 7.6, 299, { vertical: false, labelWidth });
+    expect(at(m)[0]).toBe(0.5);
+    expect(at(m).at(-1)).toBe(7.5);
+    expect(numbered(m)).toEqual(["0.5", "1.5", "2.5", "3.5", "4.5", "5.5", "6.5", "7.5"]);
+  });
+
+  it("numbers the middle tick of each run up the side", () => {
+    expect(numbered(axisMarks(0.6, 5.4, 170, { vertical: true, labelWidth }))).toEqual(["1.5", "3.0", "4.5"]);
+    expect(numbered(axisMarks(0.4, 7.6, 192, { vertical: true, labelWidth }))).toEqual(["1.0", "2.5", "4.0", "5.5", "7.0"]);
+  });
+
+  it("counts the numbered ticks from 0 when 0 is in view", () => {
+    const m = axisMarks(-3.8, 5.8, 170, { vertical: true, labelWidth });
+    expect(at(m)).toEqual([-3, -2, -1, 0, 1, 2, 3, 4, 5]);
+    expect(numbered(m)).toEqual(["−3", "0", "3"]);
+    expect(numbered(axisMarks(-2.4, 2.4, 265, { vertical: false, labelWidth }))).toEqual(["−2.0", "−1.0", "0.0", "1.0", "2.0"]);
+  });
+
+  it("steps a histogram's axis by whole bins and its counts by whole numbers", () => {
+    expect(numbered(axisMarks(0.5, 9.5, 278, { vertical: false, labelWidth, step: 1 }))).toEqual(["1", "2", "3", "4", "5", "6", "7", "8", "9"]);
+    expect(numbered(axisMarks(0, 3.45, 265, { vertical: false, labelWidth, step: "whole" }))).toEqual(["0", "1", "2", "3"]);
+    // A split histogram's band: 0, 1, 2 up its side.
+    expect(numbered(axisMarks(0, 2.3, 85, { vertical: true, labelWidth, step: "whole" }))).toEqual(["0", "1", "2"]);
+  });
+
+  it("writes a percent scale with its sign", () => {
+    const m = axisMarks(0, 46, 85, { vertical: true, labelWidth, suffix: "%" });
+    expect(at(m)).toEqual([0, 10, 20, 30, 40]);
+    expect(numbered(m)).toEqual(["0%", "20%", "40%"]);
+  });
+
+  it("lays out the room for the numbers and names round the plot", () => {
+    expect(plotMargins({ leftLabels: null, bottomLabels: true })).toEqual({ left: 21, bottom: 43 });
+    expect(plotMargins({ leftLabels: 19, bottomLabels: true })).toEqual({ left: 54, bottom: 43 });
+    expect(plotMargins({ leftLabels: 7, bandNames: true, bottomLabels: true })).toEqual({ left: 63, bottom: 43 });
+    expect(plotMargins({ leftLabels: 19, bottomLabels: false })).toEqual({ left: 54, bottom: 21 });
+  });
+});
+
+describe("axis ticks up the side of the counts", () => {
+  const labelWidth = (s: string) => s.length * 8;
+  const numbered = (m: { at: number; label?: string }[]) => m.filter((t) => t.label).map((t) => t.label);
+  it("numbers no more than three ticks (checked on a real CX II CAS)", () => {
+    // A histogram's frequencies to 3.45 and a bar chart's to 5.5.
+    expect(numbered(axisMarks(0, 3.45, 170, { vertical: true, labelWidth, step: "whole", maxLabels: 3 }))).toEqual(["0", "2"]);
+    expect(numbered(axisMarks(0, 5.5, 170, { vertical: true, labelWidth, step: "whole", maxLabels: 3 }))).toEqual(["0", "2", "4"]);
+    expect(numbered(axisMarks(0, 2.3, 85, { vertical: true, labelWidth, step: "whole", maxLabels: 3 }))).toEqual(["0", "1", "2"]);
   });
 });

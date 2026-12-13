@@ -4,7 +4,9 @@ import { emptyEdit, type EditState } from "../math/editor";
 import type { Row } from "../math/tree";
 import { STANDARD, type GraphWindow, type Mark, type Tool } from "../graphs/model";
 import type { GeoObj, GeoTool } from "../geometry/model";
+import type { Look3D, View3D } from "../graphs/view3d";
 import type { PageGroup } from "./layout";
+import type { FnTableState } from "../table/fn-table";
 
 /**
  * One document of problems, each with any number of pages (1.1, 1.2, 2.1 …).
@@ -197,15 +199,31 @@ export type GraphsPage = {
   pick?: number;
   /** The context menu's Pin: the view stays where it is. */
   pinAll?: boolean;
+  /**
+   * Objects pinned in place with their own Pin (graphs/targets.ts keys: f1, rel1, label:f1, text:0):
+   * a pinned graph can't be dragged into a new shape, a pinned text can't be moved.
+   */
+  pinned?: string[];
+  /** The axes' own Pin, apart from the page's. */
+  pinAxes?: boolean;
+  /** The axes' Color ▸ Line Color (a hex), unset for the usual ink. */
+  axesColour?: string;
+  /** Objects selected by clicking them, one per click (graphs/targets.ts keys); a click on empty graph paper lets them go. */
+  picked?: string[];
+  /** Graphs' labels hidden or deleted on their own (label:f1 …): the graph stays. */
+  hiddenLabels?: string[];
+  /** The pointer the arrows move over the graph (fractions of its width and height, from the top left), once they have. */
+  ptr?: { x: number; y: number };
   /** MathDraw: a stroke drawn on the graph becomes the line or circle it looks like. */
   mathDraw?: boolean;
   /** View: Graphing (unset), Plane Geometry (no axes) or 3D Graphing. */
   view?: "plane" | "3d";
   /** 3D Graphing's surfaces z1(x, y) …, and how the view is turned. */
-  surfaces?: { n: number; text: string; row: Row; hidden?: boolean }[];
+  surfaces?: { n: number; text: string; row: Row; hidden?: boolean; look?: Look3D }[];
   /** 3D Graphing's parametric surfaces xp1(t, u), yp1, zp1 …, drawn over range: tmin, tmax, umin, umax (3D Plot Parameters). */
-  psurfaces?: { n: number; texts: string[]; rows: Row[]; range: number[]; hidden?: boolean }[];
-  view3d?: { yaw: number; pitch: number };
+  psurfaces?: { n: number; texts: string[]; rows: Row[]; range: number[]; hidden?: boolean; look?: Look3D }[];
+  /** 3D Graphing's eye, ranges, View toggles and running tool (graphs/view3d.ts). */
+  view3d?: View3D;
   /** View ▸ Hide Analytic Window, Hide Axes End Values and Hide Object Selection Guides. */
   hideAnalytic?: boolean;
   hideEndValues?: boolean;
@@ -241,9 +259,8 @@ export type GraphsPage = {
   table: boolean;
   /** The split-screen table has the keys (and the menu is the table's), as it does once Ctrl+T opens it on the handheld. */
   tableFocus?: boolean;
-  /** The split-screen table's first x and its step (Table ▸ Edit Table Settings), 0 and 1 unless set. */
-  tableStart?: number;
-  tableStep?: number;
+  /** The split-screen table (table/fn-table.ts): its columns, cursor and Table Settings, while it shows; Remove Table forgets them, as on the handheld. */
+  tableState?: FnTableState;
   grid: "none" | "dot" | "line";
   axes: boolean;
 };
@@ -286,20 +303,12 @@ export type ListsPage = {
   /** The cell being edited, or null. */
   edit: EditState | null;
   /**
-   * Table ▸ Switch to Table: the page shows the problem's functions as a
-   * table, x from start in steps of step. `fns`: the functions shown, by
-   * number, in column order (all of them when unset); `col`: the selected column.
+   * Table ▸ Switch to Table: the page shows a function table
+   * (table/fn-table.ts) instead of its cells, until it's switched back.
    */
-  table?: {
-    start: number;
-    step: number;
-    fns?: number[];
-    col?: number;
-    /** Function columns' widths set with Actions ▸ Resize, in cqw, by column; unset columns share what's left evenly. */
-    widths?: Record<number, number>;
-    /** Resize Column Width under way on the picked column: ◄ ► change it, Enter keeps it, Esc puts back `from`. */
-    resize?: { from?: number };
-  };
+  table?: FnTableState;
+  /** The function table while the cells show: switching to it again brings it back as it was, as on the handheld. */
+  tableKept?: FnTableState;
   /** Column widths set with Resize, in cqw, by column; unset is the standard width. */
   widths?: Record<number, number>;
   /** The cells' and columns' fill and text colours as a .tns brought them (TI's <tb:color>), written back on export as they came. */

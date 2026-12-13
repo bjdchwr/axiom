@@ -104,7 +104,7 @@ const CTRL_SAY: Record<string, string> = {
   "10ˣ": "log",
   "(": "square brackets",
   ")": "braces",
-  ".": "capture, not available",
+  ".": "capture",
   negative: "ans",
   Left: "previous page",
   Right: "next page",
@@ -265,7 +265,7 @@ const MAIN: Row[] = [
     ],
     mid: [
       num("0"),
-      num(".", { alt: "capture", ctrl: null }),
+      num(".", { alt: "capture", ctrl: { k: "capture" }, kbd: ". Capture: Ctrl ." }),
       key("(−)", "negative", { k: "char", c: "-", neg: true }, { tone: "num", ctrl: { k: "text", text: "ans" }, alt: "ans", kbd: "-. The last answer is typed ans" }),
     ],
     right: key("enter", "enter", { k: "enter" }, { ctrl: { k: "approx" }, alt: "≈", kbd: "Enter. Decimal answer: Ctrl Enter" }),

@@ -10,6 +10,7 @@ import { SliderMenu } from "../graphs/graphs-app";
 import { recogniseShape } from "../graphs/mathdraw";
 import { SliderView } from "../graphs/sliders";
 import type { GeoMode, GeometryPage, GraphsPage } from "../state/document";
+import type { GeoUnder } from "./geometry-menu";
 import { click, labelNewPoints, nextId, prompt, redefinable, redefinePoint, remove, resolve, TOOL_NAMES, type GeoObj, type GeoTool, type Pt, type Shape } from "./model";
 import { evalNumber, freeNames } from "./numeric";
 
@@ -111,7 +112,13 @@ export function selectionAction(p: GeometryPage, id: string): GeometryPage {
     // geoColour:line|fill:<hex> from Color ▸ (empty: back to the usual).
     const [what, hex = ""] = id.slice(10).split(":");
     const key = what === "fill" ? "fill" : "colour";
-    return { ...p, objects: p.objects.map((o) => (o.id === p.sel ? { ...o, attrs: { ...o.attrs, [key]: hex || undefined } } : o)) };
+    return { ...p, objects: p.objects.map((o) => (ids.includes(o.id) ? { ...o, attrs: { ...o.attrs, [key]: hex || undefined } } : o)) };
+  }
+  // Pin with several selected pins them all (or, all pinned already, lets them all go).
+  if (id === "geoPin" && ids.length > 1) {
+    const all = ids.every((t) => p.pinned?.includes(t));
+    const pinned = all ? (p.pinned ?? []).filter((t) => !ids.includes(t)) : [...new Set([...(p.pinned ?? []), ...ids])];
+    return { ...p, pinned };
   }
   const sel = p.sel;
   if (!sel) return p;
@@ -221,7 +228,13 @@ export function GeometryApp({
   onSlider,
   onSliderTyped,
   onSliderAction,
+  pointer,
+  onCtxMenu,
 }: {
+  /** Kept up to date with what the pointer is over (unset once it leaves the page), for the ctrl menu, as the handheld's is for what's under its pointer. */
+  pointer?: { current: GeoUnder | undefined };
+  /** A right-click: the ctrl menu for what's under the pointer. */
+  onCtxMenu?: () => void;
   /** The problem's variables the page's Calculate results and conditions use, as the shell last read them. */
   env?: Record<string, number>;
   /** Set Conditions picked an object: the shell opens Conditional Attributes for it. */
@@ -386,6 +399,46 @@ export function GeometryApp({
     return null;
   };
 
+  /** An object's label under the pointer (a point's name, or a line's or shape's label), roughly by the box its text takes. */
+  const labelAt2 = (at: Pt): string | null => {
+    const list = [...shapes];
+    for (const [id, s] of list) {
+      if (s.t === "value") continue;
+      const text = s.t === "pt" ? nameOf(id) : byId.get(id)?.label;
+      if (text === undefined) continue;
+      const half = (text.length * fs * 0.55) / 2 + 2;
+      let cx: number;
+      let cy: number;
+      if (s.t === "pt") {
+        const placed = byId.get(id)?.label !== undefined ? byId.get(id)?.labelAt : undefined;
+        if (placed) [cx, cy] = [X(s.p.x + placed.x), Y(s.p.y + placed.y)];
+        else {
+          const n = nameSpot(s.p, list);
+          const ax = X(s.p.x) + n.dx * fs * 0.55;
+          const ay = Y(s.p.y) - n.dy * fs * 0.55;
+          cx = n.anchor === "start" ? ax + half : n.anchor === "end" ? ax - half : ax;
+          cy = n.baseline === "auto" ? ay - fs * 0.35 : n.baseline === "hanging" ? ay + fs * 0.35 : ay;
+        }
+      } else {
+        const q = labelSpot(s);
+        [cx, cy] = [X(q.x) + half, Y(q.y) - fs * 0.35];
+      }
+      if (Math.abs(X(at.x) - cx) <= half && Math.abs(Y(at.y) - cy) <= fs * 0.55) return id;
+    }
+    return null;
+  };
+  /** What's under the pointer, for the ctrl menu: a text, then an object (a point right under it first), then a label, else nothing. */
+  const underAt = (at: Pt): GeoUnder => {
+    const t = textAt(at);
+    if (t !== null) return { text: t };
+    const hit = hitAt(at);
+    const sh = hit ? shapes.get(hit) : undefined;
+    if (hit && sh?.t === "pt" && Math.hypot(X(sh.p.x) - X(at.x), Y(sh.p.y) - Y(at.y)) <= 6) return { obj: hit };
+    const label = labelAt2(at);
+    if (label) return { label };
+    return hit ? { obj: hit } : { none: true };
+  };
+
   const drag = useRef<{ point: string } | { value: string; from: Pt; at: Pt } | { pan: { x: number; y: number }; from: typeof view } | { box: true } | { stroke: [number, number][] } | null>(null);
   // MathDraw's stroke as it's drawn, and where Calculate's result will go.
   const [stroke, setStroke] = useState<[number, number][] | null>(null);
@@ -528,7 +581,17 @@ export function GeometryApp({
           // Over a graph with no tool chosen, only the construction's own objects take the pointer; the graph gets the rest.
           className={overlay && !tool ? "pointer-events-none absolute inset-0 select-none [&>*]:pointer-events-auto" : "absolute inset-0 touch-none select-none"}
           style={{ cursor: tool || mode ? "crosshair" : drag.current && "pan" in drag.current ? "grabbing" : hoverObj ? "pointer" : "default" }}
-          onPointerLeave={() => setHoverObj(null)}
+          onPointerLeave={() => {
+            setHoverObj(null);
+            if (pointer) pointer.current = undefined;
+          }}
+          onContextMenu={(e) => {
+            // A right-click is ctrl menu for what's under the pointer, as on the handheld.
+            if (!onCtxMenu) return;
+            e.preventDefault();
+            if (pointer) pointer.current = tool || mode ? undefined : underAt(toWorld(e as unknown as ReactPointerEvent));
+            onCtxMenu();
+          }}
           role="img"
           aria-label={`Geometry: ${page.objects.length} objects${shapes.size < all.size ? ` (${all.size - shapes.size} hidden)` : ""}${tool ? `; ${TOOL_NAMES[tool.name]} tool` : ""}`}
           onPointerDown={(e) => {
@@ -613,9 +676,11 @@ export function GeometryApp({
             const o = hit ? byId.get(hit) : undefined;
             // A pinned point stays where it is.
             if (hit && !page.pinned?.includes(hit) && o?.kind === "point") drag.current = { point: hit };
-            else if (hit && !page.pinned?.includes(hit) && (o?.kind === "calc" || (o?.kind === "measure" && o.at))) {
-              // A result, or a detached measurement, moves where it's dragged.
-              drag.current = { value: hit, from: raw, at: o.at! };
+            else if (hit && !page.pinned?.includes(hit) && (o?.kind === "calc" || o?.kind === "measure")) {
+              // A result or a measurement moves where it's dragged; one still beside what it measures starts from where it's drawn.
+              const s = shapes.get(hit);
+              const from = o.at ?? (s?.t === "value" ? s.at : raw);
+              drag.current = { value: hit, from: raw, at: from };
             } else if (!hit) drag.current = { pan: { x: e.clientX, y: e.clientY }, from: view };
             if (drag.current) capture();
           }}
@@ -633,6 +698,7 @@ export function GeometryApp({
             if (!d) {
               const id = tool || mode ? null : hitAt(raw);
               setHoverObj(id ? { id, x: X(raw.x), y: Y(raw.y) } : null);
+              if (pointer) pointer.current = tool || mode ? undefined : underAt(raw);
               return;
             }
             if (hoverObj) setHoverObj(null);

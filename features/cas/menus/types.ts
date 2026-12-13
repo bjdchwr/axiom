@@ -50,6 +50,8 @@ export type WizardField = {
   disabled?: boolean;
   /** A dropdown's result for each of `options`, drawn as maths under it for the one chosen (a pack's Choose Form). */
   previews?: string[];
+  /** Words on their own row, no box, passed over by Tab: Math Actions' "With respect to" above its checkboxes. */
+  heading?: boolean;
 };
 
 export type MenuAction =
@@ -79,6 +81,10 @@ export type MenuAction =
        */
       resolve?: (r: { button: number; values: string[] } | null) => void;
       build: string;
+      /** Builds the command from the values instead of `build`: Math Actions' checked variables, a choice that drops an argument. */
+      make?: (values: string[]) => string;
+      /** OK's own check after the required fields: the error to show, or null ("Select at least one variable."). */
+      validate?: (values: string[]) => string | null;
       /** false: the arrow button only on dropdown fields (Window Settings). */
       arrows?: boolean;
       /**
@@ -155,12 +161,13 @@ export const app = (label: string, id: string): MenuItem => ({
   label,
   action: { kind: "app", id },
 });
+/** A dialog item: plain boxes, with the ▸ only on a list's field, as the handheld draws these dialogs (Sequence, Equal Bin Width Settings; checked on a real CX II CAS). */
 export const wiz = (
   label: string,
   title: string,
   fields: WizardField[],
   build: string,
-): MenuItem => ({ label, action: { kind: "wizard", title, fields, build } });
+): MenuItem => ({ label, action: { kind: "wizard", title, fields, build, arrows: false } });
 /**
  * Create a Matrix: rows and columns, then an empty matrix of that size with
  * the cursor in its first box. Menu > Matrix & Vector > Create > Matrix… and

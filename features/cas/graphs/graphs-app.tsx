@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 VCE Hub. Part of the /cas calculator: https://github.com/vcehub/cas
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent } from "react";
 import { palette } from "@/shared/lib/tokens";
 import { cn } from "@/shared/lib/utils";
 import type { Giac } from "../engine/evaluate";
@@ -34,10 +34,13 @@ import { decimalsFor, dragShape, grab, shapeAt, shapeOf, shapeText, type Grab, t
 import { dashPattern, NAMED_COLOURS, weightFactor } from "./colours";
 import { autoScale, deName, endNumber, fmt3, fnName, isPar, isStandardWindow, pageDigits, parNames, placePointLabels, relName, stopAt, type GraphWindow, type Samples, type TraceStop } from "./model";
 import { graphSaid } from "../a11y";
+import { isObj, isPinned, labelHidden, nearCurve, objKey, objOf, onAxes, targetTip, type GraphObj, type GraphRef, type GraphTarget } from "./targets";
 import { parseTerms, SEQ_TERMS, seqName, seqTermsCommand } from "./sequence";
 import type { Highlight } from "../screen/highlights";
 import { FlagBadge, flagHex } from "../screen/flag";
 import { RENAME_IN } from "../engine/translate";
+import { FunctionTable } from "../table/function-table";
+import { openTable, sortFns, type TableFn } from "../table/fn-table";
 
 export const CURVE = [palette.casF1, palette.casF2, palette.casF3, palette.casF4, palette.casF5, palette.casF6];
 export const curveColour = (n: number) => CURVE[(n - 1) % CURVE.length]!;
@@ -82,6 +85,9 @@ export function GraphsApp({
   onBox,
   onMathDraw,
   onPick,
+  onHover,
+  onContext,
+  onTextMove,
   onShape,
   degrees = false,
   onConfirm,
@@ -98,7 +104,13 @@ export function GraphsApp({
   onCursor,
   onSelect,
   highlights = [],
+  tableFns,
+  onTableLine,
 }: {
+  /** The problem's functions for the split-screen table's picker (the page's own when unset). */
+  tableFns?: TableFn[];
+  /** The table's cursor cell as its line shows it, for Copy. */
+  onTableLine?: (text: string) => void;
   page: GraphsPage;
   giac: Giac | null;
   ready: boolean;
@@ -113,8 +125,14 @@ export function GraphsApp({
   onTraceStops?: (fn: number, stops: TraceStop[]) => void;
   /** MathDraw: a finished stroke, in graph units. */
   onMathDraw?: (pts: [number, number][]) => void;
-  /** A click on a graph (its number) or on empty space (null). */
-  onPick?: (n: number | null) => void;
+  /** A click on an object (a graph, a graph's label, a text: graphs/targets.ts) or on empty space (null). */
+  onPick?: (o: GraphObj | null) => void;
+  /** The pointer is over this (null: it left the page), for the ctrl menu. */
+  onHover?: (t: GraphTarget | null) => void;
+  /** A right-click on this: its ctrl menu, as ctrl+menu with the pointer there. */
+  onContext?: (t: GraphTarget) => void;
+  /** A text dragged to a new place, in graph units. */
+  onTextMove?: (i: number, x: number, y: number) => void;
   /** A graph dragged by hand (a line, a parabola, a sine or cosine wave): function n's new text. */
   onShape?: (n: number, text: string) => void;
   /** The document measures angles in degrees: waves can't be dragged then. */
@@ -388,6 +406,10 @@ export function GraphsApp({
   const [moving, setMoving] = useState<string | null>(null);
   // The graph under the pointer: drawn heavier, with its name beside the pointer, as the handheld shows it.
   const [hoverFn, setHoverFn] = useState<{ n: number; x: number; y: number; mode?: Grab["mode"] } | null>(null);
+  // What else the pointer is over (an axis, a curve, a label, a text): its words beside the pointer, as the handheld writes them.
+  const [hoverT, setHoverT] = useState<{ t: GraphTarget; x: number; y: number } | null>(null);
+  /** A text being dragged: which, where the pointer took it, and whether it has moved. */
+  const textDrag = useRef<{ i: number; dx: number; dy: number; moved: boolean; x0: number; y0: number } | null>(null);
   // Dragging a graph by hand: what was grabbed, and the shape it has now (drawn, and its label written, as it moves).
   const shapeDrag = useRef<{ n: number; grab: Grab; lift: number; x: number; y: number; moved: boolean } | null>(null);
   const [shaped, setShaped] = useState<{ n: number; shape: Shape; text: string } | null>(null);
@@ -406,6 +428,8 @@ export function GraphsApp({
   const tool = page.tool;
   // Graph Trace on a relation follows its longest piece of curve.
   const paths = useMemo(() => new Map(grids.map((g) => [g.n, relationPaths(g)[0]])), [grids]);
+  // Every piece of each relation's curve, for finding the one under the pointer.
+  const relCurves = useMemo(() => grids.filter((g) => !(page.relations ?? []).find((r) => r.n === g.n)?.hidden).map((g) => ({ n: g.n, pts: relationPaths(g).flatMap((q) => [...q.pts, [NaN, NaN] as [number, number]]) })), [grids, page.relations]);
   const curve = tool?.kind === "trace" ? tool.curve : undefined;
   const relPath = curve?.kind === "rel" ? paths.get(curve.n) : undefined;
   // A relation's trace starts at its starting point once the curve is known.
@@ -508,6 +532,55 @@ export function GraphsApp({
     }
     return best;
   };
+  /**
+   * What's under the pointer (graphs/targets.ts): a label or text it's on, one of the axes' numbers, a
+   * function, a relation or a parametric or polar curve, the axes, or else the page. Objects come before
+   * the axes, as on the handheld.
+   */
+  const targetAt = (e: { clientX: number; clientY: number; target: EventTarget | null }): GraphTarget => {
+    const el = (e.target as Element | null)?.closest?.("[data-gobj]");
+    const o = el ? objOf(el.getAttribute("data-gobj") ?? "") : null;
+    if (o) return o;
+    const r = box.current!.getBoundingClientRect();
+    const [X, Y] = [e.clientX - r.left, e.clientY - r.top];
+    const num = axisNumberBoxes(page, size.w, size.h, size.sw).find((b) => X >= b.left - 2 && X <= b.left + b.w + 2 && Y >= b.top - 2 && Y <= b.top + b.h + 2);
+    if (num) return { kind: "value", end: num.end };
+    const n = graphAt(e as ReactPointerEvent);
+    if (n !== undefined) return { kind: "fn", n };
+    const reach = Math.max(6, r.height * 0.02);
+    const toX = (x: number) => ((x - w.xmin) / (w.xmax - w.xmin)) * r.width;
+    const toY = (y: number) => ((w.ymax - y) / (w.ymax - w.ymin)) * r.height;
+    const c = pars.find((q) => !parametrics.find((pc) => isPar(pc, q.n, q.polar))?.hidden && nearCurve(q.pts, toX, toY, X, Y, reach));
+    if (c) return { kind: "par", n: c.n, ...(c.polar ? { polar: true } : {}) };
+    const rel = relCurves.find((q) => nearCurve(q.pts, toX, toY, X, Y, reach));
+    if (rel) return { kind: "rel", n: rel.n };
+    if (onAxes(page, r.width, r.height, X, Y)) return { kind: "axes" };
+    return { kind: "page" };
+  };
+  // The keypad's pointer (graph-keys.ts movePointer): shown once the arrows move it, until the mouse moves;
+  // what it's over is worked out as for the mouse, so ctrl+menu there gives that thing's menu.
+  const [kbdPtr, setKbdPtr] = useState(false);
+  const firstPtr = useRef(page.ptr);
+  useEffect(() => {
+    const at = page.ptr;
+    const el = box.current;
+    if (!at || at === firstPtr.current || !el) return;
+    firstPtr.current = undefined;
+    setKbdPtr(true);
+    const r = el.getBoundingClientRect();
+    const [cx, cy] = [r.left + at.x * r.width, r.top + at.y * r.height];
+    const t = targetAt({ clientX: cx, clientY: cy, target: document.elementFromPoint(cx, cy) });
+    onHover?.(t);
+    setHoverT(t.kind === "page" ? null : { t, x: at.x * r.width, y: at.y * r.height });
+    setHoverFn(t.kind === "fn" ? { n: t.n, x: at.x * r.width, y: at.y * r.height } : null);
+    // Only a move of the pointer looks again; the page's other changes leave what it's over alone.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [page.ptr]);
+  /** A click's object: what it landed on, if that's something a click selects. */
+  const clickAt = (e: ReactPointerEvent): GraphObj | null => {
+    const t = targetAt(e);
+    return isObj(t) ? t : null;
+  };
   const choosing = tool?.kind === "bounds" && tool.stage === "graph";
   const latest = useRef({ w, onWindow });
   latest.current = { w, onWindow };
@@ -567,11 +640,18 @@ export function GraphsApp({
       }
       // The page's Pin holds the view still.
       if (page.pinAll) {
-        onPick?.(graphAt(e) ?? null);
+        onPick?.(clickAt(e));
         return;
       }
       // On a graph the handheld can reshape (a line, a parabola, a wave): grab it there. Anywhere else the drag pans.
       const n = onShape ? graphAt(e) : undefined;
+      // A pinned graph holds its shape: a click on it only selects it (checked on a real CX II CAS).
+      if (n !== undefined && isPinned(page, { kind: "fn", n })) {
+        onPick?.({ kind: "fn", n });
+        return;
+      }
+      // Pinned axes hold the window: a drag that starts on them doesn't pan.
+      if (page.pinAxes && n === undefined && targetAt(e).kind === "axes") return;
       const shape = n === undefined ? null : shapes.get(n);
       if (n !== undefined && shape) {
         const [x, y] = [xAt(e.clientX), yAt(e.clientY)];
@@ -597,6 +677,7 @@ export function GraphsApp({
         placeAt(moving, e);
         return;
       }
+      if (kbdPtr) setKbdPtr(false);
       const sd = shapeDrag.current;
       if (sd) {
         if (Math.abs(e.clientX - sd.x) + Math.abs(e.clientY - sd.y) > 3) sd.moved = true;
@@ -622,20 +703,33 @@ export function GraphsApp({
         const n = graphAt(e);
         const r = box.current!.getBoundingClientRect();
         // Over a graph that can be dragged, the pointer shows what a drag there would do.
-        const shape = n === undefined || !onShape || page.pinAll ? null : shapes.get(n);
+        const shape = n === undefined || !onShape || page.pinAll || isPinned(page, { kind: "fn", n }) ? null : shapes.get(n);
         const x = xAt(e.clientX);
         const mode = shape ? grab(shape, x, shapeAt(shape, x), w.xmin, w.xmax).mode : undefined;
         setHoverFn(n === undefined ? null : { n, x: e.clientX - r.left, y: e.clientY - r.top, mode });
+        const t = targetAt(e);
+        onHover?.(t);
+        setHoverT(t.kind === "page" ? null : { t, x: e.clientX - r.left, y: e.clientY - r.top });
       }
     },
-    onPointerLeave: () => setHoverFn(null),
+    onPointerLeave: () => {
+      setHoverFn(null);
+      setHoverT(null);
+      onHover?.(null);
+    },
+    // A right-click is ctrl+menu with the pointer there, as on the handheld.
+    onContextMenu: (e: ReactMouseEvent) => {
+      if (tool || page.zoomBox) return;
+      e.preventDefault();
+      onContext?.(targetAt(e));
+    },
     onPointerUp: (e: ReactPointerEvent) => {
       const sd = shapeDrag.current;
       if (sd) {
         shapeDrag.current = null;
         if (!sd.moved || !shaped) {
           setShaped(null);
-          onPick?.(sd.n);
+          onPick?.({ kind: "fn", n: sd.n });
         } else {
           onShape?.(sd.n, shaped.text);
           // Should the engine refuse it, the graph goes back to what it was.
@@ -645,7 +739,7 @@ export function GraphsApp({
         return;
       }
       // A click (no drag) on a graph picks it, for its context menu; on empty space it lets it go.
-      if (drag.current && !drag.current.moved) onPick?.(graphAt(e) ?? null);
+      if (drag.current && !drag.current.moved) onPick?.(clickAt(e));
       drag.current = null;
       if (stroke) {
         if (stroke.length > 4) onMathDraw?.(stroke);
@@ -863,6 +957,10 @@ export function GraphsApp({
     return n;
   });
   const showLabels = !page.hideAnalytic && !page.gsettings?.hideLabels;
+  // A selected label or text, or the one under the pointer, is lit, as the handheld shades it.
+  const lit = (key: string) => (page.picked ?? []).includes(key) || (hoverT && isObj(hoverT.t) && objKey(hoverT.t) === key);
+  const labelLit = (g: GraphRef) => (lit(objKey({ kind: "label", of: g })) ? "bg-casSelectSoft" : undefined);
+  const textLit = (i: number) => (lit(objKey({ kind: "text", i })) ? "bg-casSelectSoft" : undefined);
   const fnBoxes = showLabels ? fnLabels.map((l) => ({ left: l.left, top: l.top, ...(labelSize[`f${l.f.n}`] ?? { w: fs * 0.6 * (6 + l.f.text.length), h: fs * 1.6 }) })) : [];
   const pointAt = new Map(placePointLabels(points, size.w, size.h, Math.max(2.5, size.sw * 0.007), [...axisBoxes, ...fnBoxes]).map((at, k) => [points[k]!.i, at]));
   // Settings and View: plot labels and their tool tips can be hidden, as can the whole analytic window.
@@ -880,17 +978,31 @@ export function GraphsApp({
           tool ? "cursor-crosshair" : "cursor-grab active:cursor-grabbing",
         )}
         // ✥ over a graph a drag would slide, ⤡ where it would stretch or turn it, as the handheld's pointer shows.
-        style={!tool && hoverFn?.mode ? { cursor: hoverFn.mode === "move" ? "move" : "nwse-resize" } : undefined}
+        // A pinned object shows the hand: it can be clicked, not dragged.
+        style={!tool && hoverFn?.mode ? { cursor: hoverFn.mode === "move" ? "move" : "nwse-resize" } : !tool && hoverT && isObj(hoverT.t) && isPinned(page, hoverT.t) ? { cursor: "pointer" } : undefined}
       >
         {page.image && <GraphsPicture image={page.image} />}
         <canvas ref={canvas} role="img" aria-label={graphSaid(page)} className="absolute inset-0 h-full w-full" />
-        {hoverFn && tips && !tool && !shaped && (
+        {kbdPtr && page.ptr && !tool && (
+          <svg aria-hidden viewBox="0 0 12 18" className="pointer-events-none absolute z-10 text-casInk" style={{ left: page.ptr.x * size.w, top: page.ptr.y * size.h, width: fs * 0.8, height: fs * 1.2 }}>
+            <path d="M0.5 0.5v14.5l3.6-3.4 2.6 5.8 2.4-1.1-2.6-5.6h4.8z" fill="white" stroke="currentColor" strokeWidth="1" strokeLinejoin="round" />
+          </svg>
+        )}
+        {hoverT && tips && !tool && !shaped && !moving && (
           <div
             aria-hidden
-            className="pointer-events-none absolute whitespace-nowrap font-casui text-casInk"
-            style={{ left: hoverFn.x + fs * 0.4, top: hoverFn.y + fs * 0.5, fontSize: fs }}
+            className="pointer-events-none absolute flex items-center gap-[0.3em] whitespace-nowrap font-casui text-casInk"
+            style={{ left: hoverT.x + fs * 0.4, top: hoverT.y + fs * 0.5, fontSize: fs }}
           >
-            graph <i className="font-casmath">f{hoverFn.n}</i>
+            {hoverT.t.kind === "fn" ? (
+              <span>
+                graph <i className="font-casmath">f{hoverT.t.n}</i>
+              </span>
+            ) : (
+              <span>{targetTip(hoverT.t)}</span>
+            )}
+            {/* A pinned object shows a pin after its name, as the handheld's pointer does. */}
+            {isObj(hoverT.t) && isPinned(page, hoverT.t) && <PinGlyph />}
           </div>
         )}
         {fnLabels.map(({ f, left, top }) => (
@@ -898,11 +1010,13 @@ export function GraphsApp({
             key={f.n}
             ref={measured(`f${f.n}`)}
             title={tips ? "Double-click to edit" : undefined}
-                hidden={!showLabels}
+            hidden={!showLabels || labelHidden(page, { kind: "fn", n: f.n })}
+            data-gobj={objKey({ kind: "label", of: { kind: "fn", n: f.n } })}
             onPointerDown={(e) => e.stopPropagation()}
+            onClick={() => onPick?.({ kind: "label", of: { kind: "fn", n: f.n } })}
             onDoubleClick={() => onEditFn(f.n)}
             // w-max: its own width, not what's left before the edge, so it's measured (and placed) whole.
-            className={cn("absolute w-max cursor-pointer", passThrough)}
+            className={cn("absolute w-max cursor-pointer", labelLit({ kind: "fn", n: f.n }), passThrough)}
             style={{ left, top, color: fnColour(page, f.n), fontSize: fs }}
           >
             <span className="inline-flex items-center font-bold">
@@ -925,10 +1039,12 @@ export function GraphsApp({
               <div
                 key={`rel${r.n}`}
                 title={tips ? "Double-click to edit" : undefined}
-                hidden={!showLabels}
+                hidden={!showLabels || labelHidden(page, { kind: "rel", n: r.n })}
+                data-gobj={objKey({ kind: "label", of: { kind: "rel", n: r.n } })}
                 onPointerDown={(e) => e.stopPropagation()}
+                onClick={() => onPick?.({ kind: "label", of: { kind: "rel", n: r.n } })}
                 onDoubleClick={() => onEditRel(r.n)}
-                className={cn("absolute cursor-pointer whitespace-nowrap", passThrough)}
+                className={cn("absolute cursor-pointer whitespace-nowrap", labelLit({ kind: "rel", n: r.n }), passThrough)}
                 style={{ left: at.left, top: at.top, color: relColour(page, r.n), fontSize: fs }}
               >
                 <span className="inline-flex items-center">
@@ -953,10 +1069,12 @@ export function GraphsApp({
               <div
                 key={`${c.polar ? "pol" : "par"}${c.n}`}
                 title={tips ? "Double-click to edit" : undefined}
-                hidden={!showLabels}
+                hidden={!showLabels || labelHidden(page, { kind: "par", n: c.n, polar: c.polar })}
+                data-gobj={objKey({ kind: "label", of: { kind: "par", n: c.n, polar: c.polar } })}
                 onPointerDown={(e) => e.stopPropagation()}
+                onClick={() => onPick?.({ kind: "label", of: { kind: "par", n: c.n, polar: c.polar } })}
                 onDoubleClick={() => onEditPar(c.n, c.polar)}
-                className={cn("absolute flex cursor-pointer flex-col whitespace-nowrap", passThrough)}
+                className={cn("absolute flex cursor-pointer flex-col whitespace-nowrap", labelLit({ kind: "par", n: c.n, polar: c.polar }), passThrough)}
                 style={{ left: at.left, top: at.top, color: parColour(page, c), fontSize: fs }}
               >
                 {c.polar ? (
@@ -1047,7 +1165,31 @@ export function GraphsApp({
         {(page.texts ?? []).map((t, i) => (
           <div
             key={`text${i}`}
-            className={cn("pointer-events-none absolute whitespace-nowrap font-casui text-casInk", page.selected?.texts.includes(i) && "outline-dashed outline-1 outline-casSelect")}
+            data-gobj={objKey({ kind: "text", i })}
+            // A text is picked by a click and moved by a drag, unless it's pinned (checked on a real CX II CAS).
+            onPointerDown={(e) => {
+              if (e.button !== 0 || tool) return;
+              e.stopPropagation();
+              textDrag.current = { i, dx: xAt(e.clientX) - t.x, dy: yAt(e.clientY) - t.y, moved: false, x0: e.clientX, y0: e.clientY };
+              (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
+            }}
+            onPointerMove={(e) => {
+              const d = textDrag.current;
+              if (!d || d.i !== i) return;
+              if (Math.abs(e.clientX - d.x0) + Math.abs(e.clientY - d.y0) > 3) d.moved = true;
+              if (d.moved && !isPinned(page, { kind: "text", i })) onTextMove?.(i, xAt(e.clientX) - d.dx, yAt(e.clientY) - d.dy);
+            }}
+            onPointerUp={() => {
+              const d = textDrag.current;
+              textDrag.current = null;
+              if (d && !d.moved) onPick?.({ kind: "text", i });
+            }}
+            className={cn(
+              "absolute whitespace-nowrap font-casui text-casInk",
+              tool ? "pointer-events-none" : "cursor-pointer",
+              page.selected?.texts.includes(i) && "outline-dashed outline-1 outline-casSelect",
+              textLit(i),
+            )}
             style={{ left: px(t.x), top: py(t.y), fontSize: fs }}
           >
             {t.text}
@@ -1133,7 +1275,7 @@ export function GraphsApp({
           </div>
         )}
       </div>
-      {page.table && <GraphTable page={page} giac={giac} ready={ready} />}
+      {page.table && <GraphTable page={page} giac={giac} ready={ready} fns={tableFns} onLine={onTableLine} />}
     </div>
   );
 }
@@ -1309,118 +1451,27 @@ function TraceMark({ x, y, colour, fs }: { x: number; y: number; colour: string;
   );
 }
 
-/** Split-screen table: x from 0 in steps of 1 (or as Edit Table Settings set it), a column per function; outlined while it has the keys. */
-function GraphTable({ page, giac, ready }: { page: GraphsPage; giac: Giac | null; ready: boolean }) {
+/** Split-screen table: the page's table (fn-table.ts), outlined while it has the keys. */
+function GraphTable({ page, giac, ready, fns, onLine }: { page: GraphsPage; giac: Giac | null; ready: boolean; fns?: TableFn[]; onLine?: (text: string) => void }) {
+  const all = fns ?? sortFns(graphFunctions(page));
   return (
     <FunctionTable
-      fns={graphFunctions(page)}
-      start={page.tableStart ?? 0}
-      step={page.tableStep ?? 1}
+      state={page.tableState ?? openTable(graphFunctions(page).map((f) => f.label), all)}
+      fns={all}
       giac={giac}
       ready={ready}
+      focused={Boolean(page.tableFocus)}
+      onLine={onLine}
       className={cn("w-1/2 shrink-0 border-l-[0.4cqw] border-casF6", page.tableFocus && "outline outline-[0.4cqw] -outline-offset-[0.4cqw] outline-casSelect")}
     />
   );
 }
 
-/** A function for a table: its engine name, number (f1 …), and definition as typed. */
-export type TableFn = { name: string; n: number; text: string };
-
-/** A Graphs page's shown functions, for a table. */
+/** A Graphs page's shown functions, for a table: f1 … with their colours. */
 export const graphFunctions = (page: GraphsPage): TableFn[] =>
-  page.functions.filter((f) => !f.hidden).map((f) => ({ name: fnName(page.id, f.n), n: f.n, text: f.text }));
-
-/**
- * A table of function values: x from start in steps of step down the left,
- * a column for each function, its name and definition at the top, as the
- * handheld lays out its function table. Graphs splits the screen with it;
- * Lists & Spreadsheet can switch to it (Table menu).
- */
-export function FunctionTable({
-  fns,
-  start,
-  step,
-  giac,
-  ready,
-  className,
-  selected,
-  widths,
-}: {
-  fns: TableFn[];
-  start: number;
-  step: number;
-  giac: Giac | null;
-  ready: boolean;
-  className?: string;
-  /** The column picked with ◄ ► (Lists & Spreadsheet's table), outlined. */
-  selected?: number;
-  /** Function columns' widths in cqw from Actions ▸ Resize, by column; the others share what's left. */
-  widths?: Record<number, number>;
-}) {
-  const [cols, setCols] = useState<(TableFn & { ys: number[] })[]>([]);
-  const key = `${fns.map((f) => `${f.name}:${f.text}`).join("|")}@${start}:${step}`;
-  useEffect(() => {
-    if (!giac || !ready) return;
-    let cancelled = false;
-    void (async () => {
-      const out = [];
-      for (const f of fns) out.push({ ...f, ys: parseNumbers(await giac(`evalf(seq(${f.name}(${start}+k_*${step}),k_,0,20))`)) });
-      if (!cancelled) setCols(out);
-    })();
-    return () => {
-      cancelled = true;
-    };
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- key stands for fns, start and step
-  }, [giac, ready, key]);
-  const xs = Array.from({ length: 21 }, (_, k) => Number((start + k * step).toPrecision(12)));
-  if (!fns.length)
-    return (
-      <div className={cn("flex items-center justify-center bg-casScreen px-[4cqw] text-center font-casui text-[3.6cqw] text-casLabel", className)}>
-        No functions to show. Define f1(x) on a Graphs page in this problem.
-      </div>
-    );
-  return (
-    <div className={cn("overflow-auto bg-casScreen font-casui text-[3.6cqw] scrollbar-none", className)}>
-      <div
-        className="grid"
-        style={{ gridTemplateColumns: ["minmax(14cqw, 1fr)", ...cols.map((_, i) => (widths?.[i] !== undefined ? `${widths[i]}cqw` : "minmax(0, 1fr)"))].join(" ") }}
-      >
-        {/* Two header rows, as on the handheld: the column name, then its definition. */}
-        <div className="row-span-2 flex items-start justify-center border-b-[0.3cqw] border-r border-casRule bg-casRowAlt pt-[1.4cqw]">
-          x
-        </div>
-        {cols.map((c, i) => (
-          <div
-            key={c.name}
-            className={cn("border-r border-casRule bg-casRowAlt px-[1cqw] pt-[1.2cqw]", i === selected && "outline-solid outline-[0.5cqw] outline-offset-[-0.5cqw] outline-casInk")}
-            style={{ color: curveColour(c.n) }}
-          >
-            f{c.n}(x):=
-          </div>
-        ))}
-        {cols.map((c) => (
-          <div
-            key={c.name}
-            className="truncate border-b-[0.3cqw] border-r border-casRule bg-casRowAlt px-[1cqw] pb-[1.2cqw] pt-[0.6cqw]"
-            style={{ color: curveColour(c.n) }}
-          >
-            {c.text.replace(/\^\((\w+)\)/g, "^$1")}
-          </div>
-        ))}
-        {xs.map((x, k) => (
-          <div key={k} className="contents">
-            <div className="border-b border-r border-casRule bg-casTabIdle px-[1cqw] py-[0.9cqw] text-right">{formatFloat(x, 6)}</div>
-            {cols.map((c) => (
-              <div key={c.name} className="border-b border-r border-casRule px-[1cqw] py-[0.9cqw] text-right">
-                {Number.isFinite(c.ys[k]) ? formatFloat(c.ys[k]!, 6) : "undef"}
-              </div>
-            ))}
-          </div>
-        ))}
-      </div>
-    </div>
-  );
-}
+  page.functions
+    .filter((f) => !f.hidden && f.text.trim() !== "")
+    .map((f) => ({ name: fnName(page.id, f.n), label: `f${f.n}`, n: f.n, text: f.text, colour: fnColour(page, f.n) }));
 
 function niceTicks(lo: number, hi: number, scl: number): number[] {
   if (!(scl > 0) || (hi - lo) / scl > 80) return [];
@@ -1443,7 +1494,8 @@ function endText(w: GraphsPage["window"], k: "xmin" | "xmax" | "ymin" | "ymax"):
 }
 
 function axisNumbers(page: GraphsPage, W: number, H: number) {
-  type N = { text: string; x: number; y: number; align: "left" | "right" | "center"; baseline: "top" | "bottom" | "middle" };
+  /** end: one of the window's end values, else the first tick's number. */
+  type N = { text: string; x: number; y: number; align: "left" | "right" | "center"; baseline: "top" | "bottom" | "middle"; end?: boolean };
   const w = page.window;
   if (!page.axes || page.hideAnalytic) return [];
   const px = (x: number) => ((x - w.xmin) / (w.xmax - w.xmin)) * W;
@@ -1462,11 +1514,11 @@ function axisNumbers(page: GraphsPage, W: number, H: number) {
   const out: N[] = [];
   if (!page.hideEndValues)
     out.push(
-      { text: endText(w, "xmin"), x: 2, y: xy, align: "left", baseline: xBase },
-      { text: endText(w, "xmax"), x: W - 2, y: xy, align: "right", baseline: xBase },
-      { text: endText(w, "ymax"), x: yx, y: 2, align: yAlign, baseline: "top" },
+      { text: endText(w, "xmin"), x: 2, y: xy, align: "left", baseline: xBase, end: true },
+      { text: endText(w, "xmax"), x: W - 2, y: xy, align: "right", baseline: xBase, end: true },
+      { text: endText(w, "ymax"), x: yx, y: 2, align: yAlign, baseline: "top", end: true },
       // In the bottom-left corner it would sit on XMin's: the handheld leaves it out there.
-      ...(xb && yl ? [] : [{ text: endText(w, "ymin"), x: yx, y: H - 2, align: yAlign, baseline: "bottom" as const }]),
+      ...(xb && yl ? [] : [{ text: endText(w, "ymin"), x: yx, y: H - 2, align: yAlign, baseline: "bottom" as const, end: true }]),
     );
   // The first tick's number, when that tick is in the window.
   if (w.xscl > 0 && w.xscl > w.xmin && w.xscl < w.xmax && niceTicks(w.xmin, w.xmax, w.xscl).length) out.push({ text: trim(w.xscl), x: px(w.xscl), y: xy, align: "center", baseline: xBase });
@@ -1479,7 +1531,7 @@ function axisNumberBoxes(page: GraphsPage, W: number, H: number, SW: number) {
   const f = Math.max(8, SW * 0.025);
   return axisNumbers(page, W, H).map((n) => {
     const w = n.text.length * f * 0.56;
-    return { left: n.align === "left" ? n.x : n.align === "right" ? n.x - w : n.x - w / 2, top: n.baseline === "top" ? n.y : n.baseline === "bottom" ? n.y - f : n.y - f / 2, w, h: f };
+    return { left: n.align === "left" ? n.x : n.align === "right" ? n.x - w : n.x - w / 2, top: n.baseline === "top" ? n.y : n.baseline === "bottom" ? n.y - f : n.y - f / 2, w, h: f, end: Boolean(n.end) };
   });
 }
 
@@ -1541,6 +1593,15 @@ function rgb(colour: string): [number, number, number] {
 
 /** Zoom – Box: the crosshair, and the box from the first corner to it. */
 /** A picture behind the graph (from a .tns), in its box on the page, with the screen's colour round it. */
+/** The small pin a pinned object shows beside the pointer: a pushpin leaning right, its head up. */
+function PinGlyph() {
+  return (
+    <svg aria-hidden viewBox="0 0 10 14" className="h-[0.8em] w-[0.6em] text-casInk" fill="currentColor">
+      <path d="M5.2 0.6 9.4 3.4 7.6 5.2 7.9 8.3 6.9 9.2 4.6 7.6 1 13.4 0.6 13 3.6 6.8 1.6 4.3 2.6 3.4 5.4 4.1z" />
+    </svg>
+  );
+}
+
 function GraphsPicture({ image }: { image: NonNullable<GraphsPage["image"]> }) {
   return (
     <div aria-hidden className="pointer-events-none absolute inset-0 bg-casScreen">
@@ -1566,17 +1627,18 @@ function ZoomBoxOverlay({ box, px, py }: { box: NonNullable<GraphsPage["zoomBox"
           y={Math.min(py(f.y), Y)}
           width={Math.abs(X - px(f.x))}
           height={Math.abs(Y - py(f.y))}
-          className="fill-casSelect/10 stroke-casInk"
-          strokeDasharray="4 3"
+          // Zoom – Box draws an unfilled grey dashed box from the 1st corner to the pointer (checked on a real CX II CAS).
+          className={box.select ? "fill-casSelect/10 stroke-casInk" : "fill-none stroke-casInk/55"}
+          strokeDasharray={box.select ? "4 3" : "3 3"}
         />
       )}
       <path d={`M${X - 10} ${Y}H${X + 10}M${X} ${Y - 10}V${Y + 10}`} className="stroke-casInk" strokeWidth={1.5} />
-      {/* Zoom – In/Out ask where to zoom about, as the handheld's tooltip does. */}
-      {box.factor && (
+      {/* The handheld's tooltip by the pointer: Zoom – In/Out ask where to zoom about, Zoom – Box for each corner. */}
+      {(box.factor || !box.select) && (
         <g transform={`translate(${X + 12} ${Y + 8})`}>
-          <rect width={50} height={18} rx={2} className="fill-[#fff8b0] stroke-casRule" />
+          <rect width={box.factor ? 50 : 74} height={18} rx={2} className="fill-[#fff8b0] stroke-casRule" />
           <text x={4} y={13} className="fill-casInk" style={{ font: "12px sans-serif" }}>
-            Center?
+            {box.factor ? "Center?" : box.first ? "2nd corner?" : "1st corner?"}
           </text>
         </g>
       )}
@@ -2093,8 +2155,9 @@ function draw(
 
   // Axes, a tick per scale unit, the window's end values and the axis names.
   if (page.axes) {
-    g.strokeStyle = palette.casInk;
-    g.fillStyle = palette.casInk;
+    // Color ▸ Line Color on the axes colours them; unset, they're the ink's.
+    g.strokeStyle = page.axesColour ?? palette.casInk;
+    g.fillStyle = page.axesColour ?? palette.casInk;
     g.lineWidth = 1;
     const ax = Math.min(Math.max(py(0), 0), H);
     const ay = Math.min(Math.max(px(0), 0), W);

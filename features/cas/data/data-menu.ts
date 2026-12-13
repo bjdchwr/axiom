@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-import { app, greyAll, na, off, rule, sub, wiz, type Menu } from "../menus/types";
+import { app, greyAll, na, off, rule, sub, wiz, type Menu, type MenuItem } from "../menus/types";
 import type { DataStatsPage } from "../state/document";
 import { CAT_PLOTS, effectivePlot, logicalPage, NO_INFO, POINT_PLOTS, residualSource, type DataInfo } from "./plot";
 
@@ -281,17 +281,34 @@ export function dataMenu(p: DataStatsPage, info: DataInfo = NO_INFO, noLists = f
 }
 
 /**
- * ctrl menu on a Data & Statistics page, as the handheld's over the plot
- * (checked on a real CX II CAS): on a page with no variable yet, the ways to
- * add one and Set Caption; on a one-list plot, the other plots it can make
- * and Zoom; on a scatter plot, Zoom and Connect Data Points; on a
- * categorical plot, the other charts and Sort. Color, which the handheld
- * keeps for a selected plot, comes after.
+ * What the pointer is over on a Data & Statistics page, which the ctrl menu is for, as the handheld
+ * picks it: blank plot, a point (or a bar, or a part of a box plot), an axis (its numbers or its name),
+ * the movable line, the regression, a plotted function or a plotted value (by its place in the list).
  */
-export function dataContextMenu(p: DataStatsPage, info: DataInfo = NO_INFO, palette: [string, string][] = [], noLists = false): Menu {
+export type DataUnder =
+  | { at: "empty" }
+  | { at: "point" }
+  | { at: "axis"; axis: "x" | "y" }
+  | { at: "movable" }
+  | { at: "regression" }
+  | { at: "function"; i: number }
+  | { at: "value"; i: number };
+
+/**
+ * ctrl menu on a Data & Statistics page, for what the pointer is over, as
+ * the handheld's (checked on a real CX II CAS). Over the plot: the other
+ * plots it can make and what fits that plot (Zoom, Connect Data Points,
+ * Extend Box Plot Whiskers, a histogram's Scale and Bin Settings), with
+ * Color only over a point or a bar. Over an axis: its variable's items.
+ * Over a line Analyze added: what takes it away and works with it. On a page
+ * with no variable yet, the ways to add one and Set Caption. With no pointer
+ * (keys alone), selected points count as being under it.
+ */
+export function dataContextMenu(p: DataStatsPage, info: DataInfo = NO_INFO, palette: [string, string][] = [], noLists = false, under?: DataUnder): Menu {
   const full = dataMenu(p, info, noLists);
   const find = (label: string) => full.find((m) => m.label === label);
   const item = (menu: string, label: string) => find(menu)?.items?.find((m) => m.label.replace(/^✓ /, "") === label);
+  const live = (it: MenuItem | undefined): it is MenuItem => Boolean(it?.action || it?.items);
   if (!info.main) {
     const none = "there are no lists in this problem";
     const add = (label: string, id: string) => (noLists ? na(label, none) : app(label, id));
@@ -303,19 +320,62 @@ export function dataContextMenu(p: DataStatsPage, info: DataInfo = NO_INFO, pale
       add("Set Caption", "dsAxis:caption"),
     ];
   }
+  const at = under ?? { at: p.selected ? "point" : "empty" };
   const plot = effectivePlot(logicalPage(p, info), info.categorical);
-  // The plots it can switch to: the enabled ones, the one showing left out.
-  const plots = (find("Plot Type")?.items ?? []).filter((m) => m.action).map((m) => ({ ...m, rule: false }));
   const zoomItems = (find("Window/Zoom")?.items ?? []).slice(0, 4);
   const zoom = zoomItems.some((m) => m.action) ? [sub("Zoom", zoomItems)] : [];
+  const trace = item("Analyze", "Graph Trace") ?? na("Graph Trace", "tracing already: esc ends it");
+  // A line Analyze added is coloured on the handheld; not built here yet, so its Line Color keeps its place, greyed.
+  const lineColour = sub("Color", [off("Line Color"), na("Fill Color", "a line has no inside to fill"), na("Text Color", "it isn't a text")]);
+  const two = info.two && !info.categorical;
+  // Residuals from the line under the pointer: picking one measures from it.
+  const residPlot = (from: string) =>
+    two ? app(`${p.residualPlot ? "Hide" : "Show"} Residual Plot`, `dsResidPlot:${from}`) : na("Show Residual Plot", "for a scatter plot");
+  const shade = (p.shade ? na("Shade Under Function", "it's shaded already: Analyze ▸ Remove first") : app("Shade Under Function", "dsShade"));
+  if (at.at === "movable")
+    return [
+      app("Remove Movable Line", "dsRemove:movable"),
+      two ? app(`${p.residualSquares ? "Hide" : "Show"} Residual Squares`, "dsResidSquares:movable") : na("Show Residual Squares", "for a scatter plot"),
+      residPlot("movable"),
+      trace,
+      lineColour,
+    ];
+  if (at.at === "regression") return [app("Remove Regression", "dsRemove:regression"), shade, residPlot("regression"), trace, lineColour];
+  if (at.at === "function") return [app("Remove Plotted Function", `dsRemove:functions:${at.i}`), shade, residPlot("functions"), trace, lineColour];
+  if (at.at === "value") return [app("Remove Plotted Value", `dsRemove:values:${at.i}`)];
+  if (at.at === "axis") {
+    const A = at.axis.toUpperCase();
+    const has = at.axis === "x" ? p.x || p.xSummary : p.y || p.ySummary;
+    // An axis with no list: add one, or a summary list; a histogram's counts can be zoomed from there (checked on a real CX II CAS).
+    if (!has) {
+      const sum = item("Plot Properties", `Add ${A} Summary List`);
+      return [app("Add Variable", `dsAxis:${at.axis}`), ...(live(sum) ? [sum] : []), ...(plot === "histogram" ? zoom : [])];
+    }
+    const force = find("Plot Properties")?.items?.find((m) => new RegExp(`^(✓ )?Force (Numeric|Categorical) ${A}$`).test(m.label));
+    const add = item("Plot Properties", `Add ${A} Variable`);
+    const remove = item("Plot Properties", `Remove ${A} Variable`);
+    const split = item("Plot Properties", "Split Categories by Variable");
+    const own = [...(live(force) ? [force] : []), ...(live(add) ? [add] : []), ...(live(remove) ? [remove] : [])];
+    // Up the y-axis of a two-list plot, Add Y Variable leads (to change the list); along x it's left out there (checked on a real CX II CAS).
+    const items = at.axis === "y" && (p.x || p.xSummary) && live(add) ? [add, ...own.filter((m) => m !== add)] : own;
+    return [...items, ...(at.axis === info.main && live(split) ? [split] : []), ...zoom].map((m) => ({ ...m, rule: false }));
+  }
+  // The plots it can switch to: the enabled ones, the one showing left out.
+  const plots = (find("Plot Type")?.items ?? []).filter((m) => m.action).map((m) => ({ ...m, rule: false }));
   const sort = item("Actions", "Sort");
   // Connected (an XY line plot), the item reads Hide Connecting Lines here too.
   const connect = item("Plot Properties", "Connect Data Points") ?? item("Plot Properties", "Hide Connecting Lines");
-  const fill = sub("Color", [
-    na("Line Color", "the plot has no line"),
-    sub("Fill Color", [...palette.map(([name, hex]) => app(name, `dsFill:${hex}`)), app("Auto", "dsFill:")]),
-    na("Text Color", "the plot has no text"),
-  ]);
+  // Color is for the plot under the pointer: over a point or a bar, not blank paper (checked on a real CX II CAS).
+  const fill =
+    at.at === "point"
+      ? [
+          sub("Color", [
+            na("Line Color", "the plot has no line"),
+            sub("Fill Color", [...palette.map(([name, hex]) => app(name, `dsFill:${hex}`)), app("Auto", "dsFill:")]),
+            na("Text Color", "the plot has no text"),
+          ]),
+        ]
+      : [];
   // A categorical plot: the other charts, Show All Labels after a rule on a bar or pie chart, Sort; no Zoom
   // (checked on a real CX II CAS).
   if (info.categorical) {
@@ -323,8 +383,16 @@ export function dataContextMenu(p: DataStatsPage, info: DataInfo = NO_INFO, pale
     const withLabels = labels && labels.action ? [{ ...labels, rule: true }] : [];
     // Split, the key can be put away and brought back (checked on a real CX II CAS).
     const legend = p.split ? [app(p.hideLegend ? "Show Legend" : "Hide Legend", "dsLegend")] : [];
-    return [...plots, ...withLabels, ...(sort ? [{ ...sort, rule: false }] : []), ...legend, fill];
+    return [...plots, ...withLabels, ...(sort ? [{ ...sort, rule: false }] : []), ...legend, ...fill];
   }
-  if (plot === "scatter" || plot === "xyline") return [...zoom, ...(connect ? [{ ...connect, rule: false }] : []), fill];
-  return [...plots, ...(plot === "box" ? [app(tick(p.extendWhiskers, "Extend Box Plot Whiskers"), "dsWhiskers")] : []), ...zoom, fill];
+  if (plot === "scatter" || plot === "xyline") return [...zoom, ...(connect ? [{ ...connect, rule: false }] : []), ...fill];
+  // A histogram: its scale (the others than the one in use) and its bins, as Plot Properties ▸ Histogram Properties has them.
+  const hist = find("Plot Properties")?.items?.find((m) => m.label === "Histogram Properties")?.items ?? [];
+  const scales = hist.find((m) => m.label === "Histogram Scale")?.items ?? [];
+  const otherScales = scales.filter((m) => m.action);
+  const histItems =
+    plot === "histogram"
+      ? [sub("Scale", otherScales.length ? otherScales : scales), sub("Bin Settings", hist.find((m) => m.label === "Bin Settings")?.items ?? [])]
+      : [];
+  return [...plots, ...(plot === "box" ? [app(tick(p.extendWhiskers, "Extend Box Plot Whiskers"), "dsWhiskers")] : []), ...histItems, ...zoom, ...fill];
 }

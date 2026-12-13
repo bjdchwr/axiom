@@ -2,7 +2,9 @@
 import { CONFIDENCE_INTERVALS, DISTRIBUTIONS, STAT_CALCULATIONS, STAT_TESTS } from "../menus/calculator-menu";
 import { app, greyAll, ins, na, off, rule, sub, type Menu, type MenuAction, type MenuItem, type WizardField } from "../menus/types";
 import type { ListsPage } from "../state/document";
-import { shownAt } from "./sheet";
+import { cellLink, shownAt } from "./sheet";
+import { tableMenu } from "../table/table-menu";
+import type { FnTableState } from "../table/fn-table";
 
 /** Where a dialog's list fields start: the selected column on x, the next one on y. */
 const X_FIELDS = new Set(["X List:", "X1 List:", "List:", "List 1:"]);
@@ -119,9 +121,6 @@ export type ListsMenuInfo = {
   named?: string;
   /** The problem's list names, for Summary Plot's dropdowns. */
   lists?: string[];
-  /** The functions the table can show, by number, and the selected table column's function. */
-  fns?: { n: number; text: string }[];
-  tableFn?: { n: number; text: string };
   /** A cell is being edited: the handheld greys what can't act then, and offers Select Formula Range. */
   editing?: boolean;
   /** A whole column or row picked (Actions ▸ Select): Sort works on a picked column. */
@@ -156,48 +155,16 @@ export type ListsMenuInfo = {
  * Delete Row and Delete Column aren't here: the handheld keeps them in the
  * context menu (Ctrl+Menu) on a selected row or column.
  */
-export function listsMenu(x: string, y: string, table?: { start: number; step: number }, prefix = "=", result = "", info: ListsMenuInfo = {}): Menu {
+export function listsMenu(x: string, y: string, table?: FnTableState, prefix = "=", result = "", info: ListsMenuInfo = {}): Menu {
+  // Plain boxes, the ▸ only on a list's field, as the handheld draws its Sequence dialog (checked on a real CX II CAS).
   const wiz = (label: string, title: string, fields: WizardField[], build: string) => ({
     label,
-    action: { kind: "wizard" as const, title, fields, build },
+    action: { kind: "wizard" as const, title, fields, build, arrows: false },
   });
   const stats = (items: MenuItem[]) => items.map((i) => forLists(i, x, y, result));
   const cmd = (label: string, text: string) => ins(label, `${prefix}${text}`);
-  // Switched to a function table, the handheld's menu is only these two.
-  if (table) {
-    const fn = info.tableFn;
-    return [
-      // Resize acts on the function column picked with ◄ ►; Auto-size fits every column to what it shows.
-      sub("Actions", [
-        sub(
-          "Resize",
-          fn
-            ? [app("Resize Column Width", "listsTableResize"), app("Maximize Column Width", "listsTableMax"), app("Minimize Column Width", "listsTableMin"), app("Auto-size", "listsTableAuto")]
-            : ["Resize Column Width", "Maximize Column Width", "Minimize Column Width", "Auto-size"].map((l) => na(l, "the table has no function columns")),
-        ),
-      ]),
-      sub("Table", [
-        { ...app("Switch to Lists & Spreadsheet", "listsTable"), hint: "Ctrl+T" },
-        fn ? app("Delete Column", "listsTableDelete") : na("Delete Column", "there's no function column to take away"),
-        info.fns?.length
-          ? wiz("Choose...", "Choose", [{ label: "Function:", value: `f${(fn ?? info.fns[0]!).n}`, options: info.fns.map((f) => `f${f.n}`) }], "lists:tablechoose:{0}")
-          : na("Choose...", "there are no functions in this problem"),
-        fn ? wiz("Edit Expression", "Edit Expression", [{ label: `f${fn.n}(x)=`, value: fn.text }], `lists:tableedit:${fn.n}:{0}`) : na("Edit Expression", "select a function's column first"),
-        // The handheld's Table dialog; Independent and Dependent stay on Auto here (Ask isn't built).
-        wiz(
-          "Edit Table Settings...",
-          "Table",
-          [
-            { label: "Table Start:", value: String(table.start) },
-            { label: "Table Step:", value: String(table.step) },
-            { label: "Independent:", value: "Auto", options: ["Auto", "Ask"], disabled: true },
-            { label: "Dependent:", value: "Auto", options: ["Auto", "Ask"], disabled: true },
-          ],
-          "lists:tableset:{0}:{1}",
-        ),
-      ]),
-    ];
-  }
+  // Switched to a function table, the handheld's menu is only the table's two (table/table-menu.ts).
+  if (table) return tableMenu(table, "lists");
   const lists = info.lists ?? [];
   const summaryPlot = lists.length
     ? wiz(
@@ -290,8 +257,9 @@ export function listsMenu(x: string, y: string, table?: { start: number; step: n
             "lists:seq:{0}:{1}:{2}:{3}:{4}:{5}",
           ),
         ),
-        // Vernier sensors: there's nothing to capture from in a browser.
-        sub("Data Capture", [off("Automatic"), off("Manual")]),
+        // Capturing the problem's variables, as the handheld does with no sensor attached: the column's
+        // formula row is written =capture(var,1) or =capture(var,0) for the variable's name.
+        whole(block || Boolean(ed), block ? "it fills a column, not a block" : "finish editing the cell first", sub("Data Capture", [app("Automatic", "listsCapture:1"), app("Manual", "listsCapture:0")])),
         onCells(app("Fill", "listsFill"), "select a cell first"),
         clear ? app("Clear Data", "listsClearColumn") : na("Clear Data", "select the column, or its formula row, first"),
         whole(block, "select a single cell first", sub("Random", [cmd("Number", "rand("), cmd("Integer", "randInt("), cmd("Binomial", "randBin("), cmd("Normal", "randNorm("), inEdit(cmd("Sample", "randSamp("))])),
@@ -405,16 +373,8 @@ export function listsContextMenu(p: ListsPage, info: ListsMenuInfo = {}): Menu {
       COLOR,
     ];
   if (p.pick === "row") return [...clip, rule(app("Resize Row", "listsRowResize")), app("Insert Row", "listsInsertRow"), app("Delete Row", "listsDeleteRow"), COLOR];
-  // A column's list as a variable — stored under a name, or linked to a list the problem has —
-  // from its name or its formula row. A named column is linked to its list, so Unlink works;
-  // Link To: is greyed while the problem has no list (checked on a real CX II CAS).
   const name = p.cols[p.sel.col]?.name;
-  const lists = info.lists ?? [];
-  const columnVariables = sub("Variables", [
-    { label: "Store Var", action: { kind: "wizard", title: "Store Variable", fields: [{ label: "Variable:", value: name ?? "" }], build: "lists:name:{0}" } },
-    name ? app("Unlink", "listsUnlink") : na("Unlink", "the column isn't linked to a variable"),
-    sub("Link To:", lists.length ? lists.map((l) => app(l, `listsLink:${l}`)) : [na("(no lists)", "the problem has no lists")]),
-  ]);
+  const columnVariables = sub("Variables", listsVarMenu(p, info));
   if (p.sel.row === 0)
     return [
       // A name can be cut (the column keeps its values); an empty one has nothing to cut.
@@ -448,7 +408,6 @@ export function listsContextMenu(p: ListsPage, info: ListsMenuInfo = {}): Menu {
   }
   // An empty cell has nothing to cut or copy, as on the handheld.
   const filled = shownAt(p, p.sel.row, p.sel.col) !== "";
-  const vars = info.vars ?? [];
   return [
     filled ? clip[0]! : na("Cut", "the cell is empty"),
     filled ? clip[1]! : na("Copy", "the cell is empty"),
@@ -457,21 +416,7 @@ export function listsContextMenu(p: ListsPage, info: ListsMenuInfo = {}): Menu {
     rule(p.cols[p.sel.col]?.formula ? na("Insert Cell", "the column's formula fills it") : app("Insert Cell", "listsInsertCell")),
     app("Delete Cell", "listsDeleteCell"),
     app("Fill", "listsFill"),
-    // A cell's Variables: Store Var (not built here: the cell would have to define the variable),
-    // and Link To: the problem's variables, greyed while it has none. A cell of a named column
-    // belongs to its list, so all of it is greyed there (checked on a real CX II CAS).
-    rule(
-      sub(
-        "Variables",
-        name
-          ? greyAll([off("Store Var"), off("Unlink"), sub("Link To:", [off("(no variables)")])], "the cell belongs to the column's list")
-          : [
-              off("Store Var"),
-              na("Unlink", "the cell isn't linked to a variable"),
-              sub("Link To:", vars.length ? vars.map((v) => app(v, `listsCellLink:${v}`)) : [na("(no variables)", "the problem has no variables yet")]),
-            ],
-      ),
-    ),
+    rule(sub("Variables", listsVarMenu(p, info))),
     sub("Resize", RESIZE_ITEMS()),
     data[7]!,
     data[8]!,
@@ -480,26 +425,32 @@ export function listsContextMenu(p: ListsPage, info: ListsMenuInfo = {}): Menu {
 }
 
 /**
- * ctrl menu on the function table (Table ▸ Switch to Table), as the handheld's:
- * Copy, then what works on the selected function's column, greyed while the
- * column has no function (checked on a real CX II CAS).
+ * Variables ▸ (the var key on a cell, a column's name or its formula row,
+ * and the same submenu in the context menu), as the handheld's: Store Var,
+ * Unlink, Link To: (checked on a real CX II CAS).
+ * - A column's name and formula row: its list as a variable, stored under a
+ *   name or linked to a list the problem has. A named column is linked to its
+ *   list, so Unlink works; Link To: is greyed while the problem has no list.
+ * - A cell: Store Var names it, Unlink lets a linked cell go, Link To: the
+ *   problem's variables (greyed while it has none). A cell of a named column
+ *   belongs to its list, so all of it is greyed there.
  */
-export function listsTableContextMenu(info: ListsMenuInfo = {}): Menu {
-  const fn = info.tableFn;
-  const why = "select a function's column first";
+export function listsVarMenu(p: ListsPage, info: ListsMenuInfo = {}): Menu {
+  const name = p.cols[p.sel.col]?.name;
+  const store = app("Store Var", "listsStoreVar");
+  if (p.sel.row < 2) {
+    const lists = info.lists ?? [];
+    return [
+      store,
+      name ? app("Unlink", "listsUnlink") : na("Unlink", "the column isn't linked to a variable"),
+      sub("Link To:", lists.length ? lists.map((l) => app(l, `listsLink:${l}`)) : [na("(no lists)", "the problem has no lists")]),
+    ];
+  }
+  if (name) return greyAll([off("Store Var"), off("Unlink"), sub("Link To:", [off("(no variables)")])], "the cell belongs to the column's list");
+  const vars = info.vars ?? [];
   return [
-    // Copying a value out of the table isn't built yet.
-    off("Copy"),
-    fn ? app("Delete Column", "listsTableDelete") : na("Delete Column", why),
-    info.fns?.length
-      ? { label: "Choose...", action: { kind: "wizard", title: "Choose", fields: [{ label: "Function:", value: `f${(fn ?? info.fns[0]!).n}`, options: info.fns.map((f) => `f${f.n}`) }], build: "lists:tablechoose:{0}" } }
-      : na("Choose...", "there are no functions in this problem"),
-    fn ? { label: "Edit Expression", action: { kind: "wizard", title: "Edit Expression", fields: [{ label: `f${fn.n}(x)=`, value: fn.text }], build: `lists:tableedit:${fn.n}:{0}` } } : na("Edit Expression", why),
-    sub(
-      "Resize",
-      fn
-        ? [app("Resize Column Width", "listsTableResize"), app("Maximize Column Width", "listsTableMax"), app("Minimize Column Width", "listsTableMin"), app("Auto-size", "listsTableAuto")]
-        : ["Resize Column Width", "Maximize Column Width", "Minimize Column Width", "Auto-size"].map((l) => na(l, why)),
-    ),
+    store,
+    cellLink(p, p.sel.row, p.sel.col) ? app("Unlink", "listsCellUnlink") : na("Unlink", "the cell isn't linked to a variable"),
+    sub("Link To:", vars.length ? vars.map((v) => app(v, `listsCellLink:${v}`)) : [na("(no variables)", "the problem has no variables yet")]),
   ];
 }

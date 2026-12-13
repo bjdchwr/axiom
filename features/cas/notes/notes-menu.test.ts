@@ -61,6 +61,7 @@ describe("the Notes menus, as checked on a real CX II CAS", () => {
     expect(labels(text)).toEqual(["Cut", "Copy", "Paste [g]", "Delete", "Format text...", "Color", "Convert to Math Box"]);
     const box = notesContextMenu({ inBox: true, selection: true, warning: false, inactive: false, variables: [], clip: false, selected: "3" });
     expect(box.map((i) => i.label)).toEqual(["Show Warning Info", "Math Actions", "Cut", "Copy", "Paste", "Delete", "Math Box Attributes...", "Actions", "Format text...", "Color"]);
-    expect(box[1]!.items?.map((i) => i.label)).toEqual(["Try to Factor ..."]);
+    // An integer's Try to Factor asks nothing, so it has no "...", as checked on a real CX II CAS.
+    expect(box[1]!.items?.map((i) => i.label)).toEqual(["Try to Factor"]);
   });
 });

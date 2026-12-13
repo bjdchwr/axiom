@@ -56,6 +56,26 @@ describe("data & statistics", () => {
     await expect(screen.getByRole("menuitem", /Scatter Plot$/)).toHaveAttribute("aria-disabled", "true");
   });
 
+  test("a histogram given a list of categories on the other axis stays a histogram, a band for each category", async ({ app, screen }) => {
+    await dataPage(app, screen, ["hs:={1,2,2,3,3,3,4,4,5,7}", 'gs:={"a","b","a","b","a","b","a","b","a","b"}']);
+    await addVariable(screen, "X", "hs");
+    await screen.getByRole("group", "Keypad").getByRole("button", "menu").tap();
+    await screen.getByRole("menuitem", /Plot Type$/).tap();
+    await screen.getByRole("menuitem", /Histogram$/).tap();
+
+    await addVariable(screen, "Y", "gs");
+    await screen.getByRole("group", "Keypad").getByRole("button", "menu").tap();
+    await screen.getByRole("menuitem", /Window\/Zoom$/).tap();
+    await screen.getByRole("menuitem", /Window Settings\.\.\.$/).tap();
+
+    const dialog = screen.getByRole("dialog", /Window Settings/);
+    await expect(screen.getByRole("img", /histogram of hs, split by gs/)).toHaveCount(1);
+    await expect(dialog).toContainText("YMax");
+    await expect(dialog.getByRole("button", "0.5")).toHaveCount(1);
+    await expect(dialog.getByRole("button", "9.5")).toHaveCount(1);
+    await expect(dialog.getByRole("button", "2.3")).toHaveCount(1);
+  });
+
   test("a page with lists but no variable scatters the first list's values under its caption", async ({ app, screen }) => {
     await dataPage(app, screen, ['cs:={"a","b","a","c","b","a","a","c"}']);
 
@@ -64,5 +84,16 @@ describe("data & statistics", () => {
 
     await expect(screen.getByRole("menuitem", /Add X Variable with Summary List$/)).toHaveCount(1);
     await expect(screen.getByRole("menuitem", /Set Caption$/)).toHaveCount(1);
+  });
+
+  test("a right-click on the x-axis's list opens that variable's menu, not the plot's", async ({ app, screen }) => {
+    await dataPage(app, screen, ["xs:={1,2,4,7,8,8,9,12}"]);
+    await addVariable(screen, "X", "xs");
+
+    await screen.getByRole("button", /^x variable xs/).secondaryTap();
+
+    await expect(screen.getByRole("menuitem", /Force Categorical X$/)).toHaveCount(1);
+    await expect(screen.getByRole("menuitem", /Remove X Variable$/)).toHaveCount(1);
+    await expect(screen.getByRole("menuitem", /Box Plot$/)).toHaveCount(0);
   });
 });

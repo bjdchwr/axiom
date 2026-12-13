@@ -1,7 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 VCE Hub. Part of the /cas calculator: https://github.com/vcehub/cas
-import { app, na, off, rule, sub, wiz, type Menu } from "./types";
+import { app, na, off, rule, sub, type Menu } from "./types";
 import { PTT } from "../state/ptt";
+import type { GraphsPage } from "../state/document";
+import { picked3d, surfaceList, type View3D } from "../graphs/view3d";
+import { tableMenu } from "../table/table-menu";
+import type { FnTableState } from "../table/fn-table";
 
 /**
  * The Graphs app's menu. Item positions are the contract (see types.ts):
@@ -12,7 +16,7 @@ import { PTT } from "../state/ptt";
  */
 
 /** The page state the menu's labels depend on. */
-export type GraphsMenuState = { axes: boolean; entryLine: boolean; grid: "none" | "dot" | "line"; table: boolean; hideAnalytic?: boolean; hideEndValues?: boolean; hideGuides?: boolean; view?: "plane" | "3d"; hideScale?: boolean; functions?: boolean; traced?: boolean; tableFocus?: boolean; tableStart?: number; tableStep?: number };
+export type GraphsMenuState = { axes: boolean; entryLine: boolean; grid: "none" | "dot" | "line"; table: boolean; hideAnalytic?: boolean; hideEndValues?: boolean; hideGuides?: boolean; view?: "plane" | "3d"; hideScale?: boolean; functions?: boolean; traced?: boolean; tableFocus?: boolean; tableState?: FnTableState; view3d?: View3D };
 
 /** A Geometry tool on the graph. */
 const geo = (label: string, tool: string) => app(label, `geoTool:${tool}`);
@@ -185,78 +189,57 @@ function planeMenu(s: GraphsMenuState): Menu {
 
 /**
  * The menu while the split-screen table has the keys: the table's own two
- * submenus, as the handheld shows them (checked on a real CX II CAS). Its
- * columns can't be picked, resized or swapped yet, so those are greyed in
- * their places; Auto-size is greyed there too.
+ * submenus, as the handheld shows them (checked on a real CX II CAS), the
+ * same as a Lists & Spreadsheet page's table (table/table-menu.ts).
  */
 function graphTableMenu(s: GraphsMenuState): Menu {
-  // Unset, the fields read as the handheld writes them: 0. and 1.0.
-  const f = (v: number | undefined, d: string) => (v === undefined ? d : String(v));
-  return [
-    sub("Actions", [sub("Resize", [off("Resize Column Width"), off("Maximize Column Width"), off("Minimize Column Width"), na("Auto-size", "the columns already fit")])]),
-    sub("Table", [
-      { ...app("Remove Table", "tableSplit"), hint: "Ctrl+T" },
-      off("Delete Column"),
-      off("Choose..."),
-      off("Edit Expression"),
-      wiz(
-        "Edit Table Settings...",
-        "Table",
-        [
-          { label: "Table Start:", value: f(s.tableStart, "0.") },
-          { label: "Table Step:", value: f(s.tableStep, "1.0") },
-          // Ask (typing x values in) isn't built, so these stay on Auto, greyed.
-          { label: "Independent:", value: "Auto", options: ["Auto", "Ask"], disabled: true },
-          { label: "Dependent:", value: "Auto", options: ["Auto", "Ask"], disabled: true },
-        ],
-        "gtableset:{0}:{1}",
-      ),
-    ]),
-  ];
+  return tableMenu(s.tableState ?? { start: 0, step: 1 }, "graphs");
 }
 
 /**
  * The 3D Graphing view's menu, as the handheld's (checked on a real CX II
- * CAS): six submenus of its own. Axiom draws the surfaces and turns them
- * with the arrows, so the views, the entry line and the two kinds of graph
- * are built; the rest is greyed in its place.
+ * CAS): six submenus of its own. The View items name what they'd do now
+ * (Hide Box or Show Box), and the projection showing is greyed. The tools
+ * and dialogs are graphs/view3d.ts's (g3d: and g3dw: ids).
  */
 function graph3dMenu(s: GraphsMenuState): Menu {
+  const v = s.view3d;
+  const toggle = (on: boolean | undefined, what: string, id: string) => app(`${on ? "Show" : "Hide"} ${what}`, `g3d:${id}`);
   return [
     sub("Actions", [
-      app("Pointer", "pointer"),
-      { ...off("Rotate"), hint: "r" },
-      off("Hide/Show"),
-      rule(off("Attributes")),
-      off("Set Conditions"),
+      app("Pointer", "g3d:pointer"),
+      { ...app("Rotate", "g3d:rotate"), hint: "r" },
+      app("Hide/Show", "g3dw:hideShow"),
+      rule(app("Attributes", "g3dw:attributes")),
+      app("Set Conditions", "g3dw:setConditions"),
       app("Delete all", "deleteAll"),
-      rule(off("Insert Slider")),
-      rule({ ...off("Auto Rotation"), hint: "a" }),
+      rule(app("Insert Slider", "insertSlider")),
+      rule({ ...app("Auto Rotation", "g3d:auto"), hint: "a" }),
     ]),
     sub("View", [
       app("Graphing", "viewGraphing"),
       app("Plane Geometry", "viewPlane"),
       na("3D Graphing", "it's the view showing"),
-      rule(off("Hide Box")),
-      off("Hide Axes"),
-      off("Hide Legend"),
+      rule(toggle(v?.hideBox, "Box", "box")),
+      toggle(v?.hideAxes, "Axes", "axes"),
+      toggle(v?.hideLegend, "Legend", "legend"),
       { ...app(s.entryLine ? "Hide Entry Line" : "Show Entry Line", "viewEntryLine"), hint: "Ctrl+G" },
-      off("Hide Box End Values"),
-      rule(na("Orthographic Projection", "it's the projection showing")),
-      off("Perspective View"),
+      toggle(v?.hideEnds, "Box End Values", "ends"),
+      rule(v?.perspective ? app("Orthographic Projection", "g3d:ortho") : na("Orthographic Projection", "it's the projection showing")),
+      v?.perspective ? na("Perspective View", "it's the projection showing") : app("Perspective View", "g3d:persp"),
     ]),
     rule(sub("3D Graph Entry/Edit", [app("Function", "entryFunction"), app("Parametric", "entryParametric")])),
     sub("Range/Zoom", [
-      off("Range Settings..."),
-      off("Aspect Ratio..."),
-      { ...off("Shrink Box"), hint: "÷ or <" },
-      { ...off("Magnify Box"), hint: "× or >" },
-      rule({ ...off("x-y-z Orientation"), hint: "o" }),
-      { ...off("x-y Orientation"), hint: "z" },
-      { ...off("y-z Orientation"), hint: "x" },
-      { ...off("x-z Orientation"), hint: "y" },
+      app("Range Settings...", "g3dw:range"),
+      app("Aspect Ratio...", "g3dw:aspect"),
+      { ...app("Shrink Box", "g3d:shrink"), hint: "÷ or <" },
+      { ...app("Magnify Box", "g3d:magnify"), hint: "× or >" },
+      rule({ ...app("x-y-z Orientation", "g3d:orient:o"), hint: "o" }),
+      { ...app("x-y Orientation", "g3d:orient:z"), hint: "z" },
+      { ...app("y-z Orientation", "g3d:orient:x"), hint: "x" },
+      { ...app("x-z Orientation", "g3d:orient:y"), hint: "y" },
     ]),
-    sub("Trace", [off("z Trace"), off("Trace Setup...")]),
+    sub("Trace", [app("z Trace", "g3d:ztrace"), app("Trace Setup...", "g3dw:traceSetup")]),
     rule(app("Settings...", "graphSettings")),
   ];
 }
@@ -307,7 +290,17 @@ function geometryTools(plane: boolean): Menu {
 }
 
 /** What the Graphs context menu needs from the page. */
-export type GraphsContextState = GraphsMenuState & { pick?: number; pinAll?: boolean; geoTrace?: boolean; traced?: boolean; conic?: boolean };
+export type GraphsContextState = GraphsMenuState & {
+  pick?: number;
+  pinAll?: boolean;
+  geoTrace?: boolean;
+  traced?: boolean;
+  conic?: boolean;
+  /** The picked graph is pinned: its Pin reads Unpin. */
+  pinned?: boolean;
+  /** Something is selected (clicked or picked by Select ▸ Region), which Hide Selection hides. */
+  selection?: boolean;
+};
 
 /** Window / Zoom ▸, as the menu's. */
 const windowZoom = () => graphsMenu({ axes: true, entryLine: false, grid: "none", table: false })[3]!;
@@ -335,8 +328,8 @@ export function graphsContextMenu(s: GraphsContextState, recent: { label: string
         { ...(s.table ? na("Split-screen Table", "the table is already showing") : app("Split-screen Table", "tableSplit")), hint: "Ctrl+T" },
         { ...(s.table ? app("Remove Table", "tableSplit") : na("Remove Table", "no table is showing")), hint: "Ctrl+T" },
       ]),
-      // The handheld can pin a graph in place; Axiom can't yet, so it's greyed in its place.
-      off("Pin"),
+      // Pin holds the graph's shape: it can't be dragged into a new one until it's unpinned (checked on a real CX II CAS).
+      app(s.pinned ? "Unpin" : "Pin", "gt:pin"),
       // The handheld shows its fifteen colours as swatches; Auto (Axiom's) comes after them.
       sub("Color", [
         sub("Line Color", [...palette.map(([name, hex]) => app(name, `graphColour:${hex}`)), app("Auto", "graphColour:")]),
@@ -353,7 +346,7 @@ export function graphsContextMenu(s: GraphsContextState, recent: { label: string
   return [
     recentSub,
     sub("Hide/Show", [
-      na("Hide Selection", "nothing is selected"),
+      s.selection ? app("Hide Selection", "gt:hideSelection") : na("Hide Selection", "nothing is selected"),
       grid("Hide Grid", "none", "viewNoGrid"),
       grid("Show Dot Grid", "dot", "viewDotGrid"),
       grid("Show Lined Grid", "line", "viewLinedGrid"),
@@ -375,19 +368,43 @@ export function graphsContextMenu(s: GraphsContextState, recent: { label: string
  * a point on a graph keeps it).
  */
 export function graphsObjectContextMenu(menu: Menu, kind: string): Menu {
-  if (kind !== "intersection") return menu;
-  return menu.map((m) => (/^(?:✓ )?Pin$/.test(m.label) ? na("Pin", "an intersection point stays where its objects cross") : m));
+  // A pinned object's Pin reads Unpin on a Graphs page, as a pinned graph's does (checked on a real CX II CAS).
+  const unpin = menu.map((m) => (m.label === "✓ Pin" ? { ...m, label: "Unpin" } : m));
+  if (kind !== "intersection") return unpin;
+  return unpin.map((m) => (/^(?:Un)?[Pp]in$/.test(m.label) ? na("Pin", "an intersection point stays where its objects cross") : m));
 }
 
 /**
- * ctrl menu in 3D Graphing, as the handheld's: the kind of graph the entry
- * line takes, z(x, y) or xp, yp, zp of (t, u). History and Attributes aren't
- * built yet, so they're greyed in their places.
+ * ctrl menu in 3D Graphing, as the handheld's (checked on a real CX II CAS).
+ * With a surface on the page it's that surface's menu: the one last clicked
+ * or entered (view3d.ts's picked3d). With none, it's the kind of graph the
+ * entry line takes; history isn't built yet, so that item is greyed.
+ * palette: the handheld's fifteen colours for Line Color and Fill Color.
  */
-export function graph3dContextMenu(): Menu {
+export function graph3dContextMenu(page?: GraphsPage, recent: { label: string; id: string }[] = [], palette: [string, string][] = []): Menu {
+  const pick = page ? picked3d(page) : undefined;
+  if (!page || !pick) {
+    return [
+      sub("Graph Entry/Edit", [app("Function", "entryFunction"), app("Parametric", "entryParametric")]),
+      off("Select From History..."),
+      off("Attributes"),
+    ];
+  }
+  const noLabel = surfaceList(page).find((s) => s.name === pick)?.look?.noLabel;
   return [
-    sub("Graph Entry/Edit", [app("Function", "entryFunction"), app("Parametric", "entryParametric")]),
-    off("Select From History..."),
-    off("Attributes"),
+    sub("Recent", recent.length ? recent.slice(0, 9).map((r) => app(r.label, r.id)) : [na("(none yet)", "no menu items used on this page yet")]),
+    app(noLabel ? "Show Label" : "Hide Label", "g3d:label"),
+    app("Attributes", "g3dw:attributes"),
+    app("Hide", "g3d:hide"),
+    app("Delete", "g3d:delete"),
+    app("Edit Relation", "g3d:edit"),
+    sub("Trace", [app("z Trace", "g3d:ztrace"), app("Trace Setup...", "g3dw:traceSetup")]),
+    sub("Color", [
+      sub("Line Color", palette.map(([name, hex]) => app(name, `g3d:line:${hex}`))),
+      sub("Fill Color", palette.map(([name, hex]) => app(name, `g3d:fill:${hex}`))),
+      na("Text Color", "a surface has no text"),
+      app("Custom Plot Color...", "g3dw:colors"),
+    ]),
+    app("Conditions...", "g3dw:conditions"),
   ];
 }

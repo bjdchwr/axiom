@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import { describe, expect, it } from "vitest";
-import { calculatorContextMenu, mathActions, selectVariable } from "./calculator-menu";
+import { calculatorContextMenu, mathMenu, selectVariable } from "./calculator-menu";
 import { looksOff, type Menu } from "./types";
 
 const labels = (m: Menu) => m.map((i) => `${i.label}${looksOff(i) ? " [g]" : ""}`);
@@ -29,26 +29,12 @@ describe("the Calculator's ctrl menu, as checked on a real CX II CAS", () => {
     expect(selectVariable(["a", "b"]).items?.map((i) => i.label)).toEqual(["a", "b"]);
   });
 
-  it("leads with Math Actions on a selected answer, not on its input", () => {
-    const answer = calculatorContextMenu({ ...base, entry: false, answer: mathActions("5") });
-    expect(answer.map((i) => i.label)).toEqual(["Math Actions", "Show Warning Info...", "Clear History", "Copy", "Delete"]);
-    const input = calculatorContextMenu({ ...base, entry: false, answer: null });
-    expect(input.map((i) => i.label)).toEqual(["Show Warning Info...", "Clear History", "Copy", "Delete"]);
-  });
-});
-
-describe("Math Actions for an answer", () => {
-  it("offers what the handheld offers for each kind of answer", () => {
-    expect(mathActions("5")?.map((i) => i.label)).toEqual(["Try to Factor ..."]);
-    expect(mathActions("1.5")).toBeNull();
-    expect(mathActions("{1,2}")).toBeNull();
-    expect(mathActions("x+y")?.map((i) => i.label)).toEqual(["Find Zeros ..."]);
-    expect(mathActions("a*x^2-1")?.map((i) => i.label)).toEqual(["Find Zeros ..."]);
-    expect(mathActions("x^2-1")?.map((i) => i.label)).toEqual(["Try to Factor ...", "Complete the Square ...", "Find Roots of Polynomial ...", "Find Zeros ..."]);
-  });
-
-  it("types completeSquare( with the answer and its variable", () => {
-    const cs = mathActions("x^2-1")?.[1];
-    expect(cs?.action).toEqual({ kind: "insert", text: "completeSquare(x^2-1,x)" });
+  it("leads with Graph and Math Actions where the expression has them, in the entry line or on a history entry", () => {
+    const entry = calculatorContextMenu({ ...base, history: true, math: mathMenu("x^2-1") });
+    expect(labels(entry).slice(0, 3)).toEqual(["Math Actions", "Clear History", "Cut [g]"]);
+    const relation = calculatorContextMenu({ ...base, entry: false, math: mathMenu("y=x^2+1") });
+    expect(relation.map((i) => i.label)).toEqual(["Graph", "Math Actions", "Show Warning Info...", "Clear History", "Copy", "Delete"]);
+    const none = calculatorContextMenu({ ...base, entry: false, math: mathMenu("1.5") });
+    expect(none.map((i) => i.label)).toEqual(["Show Warning Info...", "Clear History", "Copy", "Delete"]);
   });
 });

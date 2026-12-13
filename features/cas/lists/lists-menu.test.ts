@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import { looksOff, type Menu, type MenuItem } from "../menus/types";
 import { newPage, type ListsPage } from "../state/document";
 import { emptyEdit } from "../math/editor";
-import { listsContextMenu, listsMenu, listsTableContextMenu, type ListsMenuInfo } from "./lists-menu";
+import { listsContextMenu, listsMenu, type ListsMenuInfo } from "./lists-menu";
 import { deleteBlock, sortBlock } from "./sheet";
 
 const page = (more: Partial<ListsPage> = {}): ListsPage => ({ ...(newPage("lists") as ListsPage), ...more });
@@ -136,14 +136,6 @@ describe("the other context menus", () => {
     const p = page({ cols: [{ formula: "=seq(k,k,1,4)", cells: [], values: ["1", "2"] }] });
     expect(grey(listsContextMenu(p, { row: 2 }), "Insert Cell")).toBe(true);
     expect(grey(main({ row: 2, colFormula: true }), "Insert", "Insert Cell")).toBe(true);
-  });
-
-  it("gives the function table Copy, Delete Column, Choose..., Edit Expression and Resize", () => {
-    const none = listsTableContextMenu({ fns: [{ n: 1, text: "x^2" }] });
-    expect(none.map((i) => i.label)).toEqual(["Copy", "Delete Column", "Choose...", "Edit Expression", "Resize"]);
-    expect([grey(none, "Delete Column"), grey(none, "Choose..."), grey(none, "Edit Expression"), grey(none, "Resize")]).toEqual([true, false, true, true]);
-    const one = listsTableContextMenu({ fns: [{ n: 1, text: "x^2" }], tableFn: { n: 1, text: "x^2" } });
-    expect([grey(one, "Delete Column"), grey(one, "Edit Expression"), grey(one, "Resize")]).toEqual([false, false, false]);
   });
 });
 

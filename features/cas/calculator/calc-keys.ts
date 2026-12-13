@@ -133,6 +133,9 @@ export function calcKey(
   }
 }
 
+/** A Math Action's command in the entry line, in place of what was there, the cursor at its end, as the handheld writes it. */
+export const mathActionEdit = (command: string): E.EditState => E.setRow(textRow(command));
+
 /** Entry text as a row for the entry line. */
 function textRow(text: string) {
   try {

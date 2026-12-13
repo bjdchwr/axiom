@@ -255,4 +255,41 @@ describe("calculator", () => {
 
     await expect(screen.getByRole("status")).toHaveText("sq(3). Result: 9");
   });
+
+  test("writes factor(x^2-1,x) from the entry line's Math Actions ▸ Try to Factor", async ({ app, screen }) => {
+    await openCalculator(app, screen);
+    const calculator = screen.getByRole("application", "CAS calculator");
+
+    for (const k of "x^2") await calculator.press(k);
+    await calculator.press("ArrowRight");
+    for (const k of "-1") await calculator.press(k);
+    await calculator.press("Shift+F10");
+    await screen.getByRole("menuitem", /Math Actions$/).tap();
+    await screen.getByRole("menuitem", /Try to Factor \.\.\.$/).tap();
+    await screen.getByRole("dialog", "Factor").waitFor();
+    await calculator.press("Enter");
+    await calculator.press("Enter");
+
+    await expect(screen.getByRole("status")).toHaveText(/^factor\(x\^\(?2\)?-1,x\)\. Result: \(x-1\)[·*]?\(x\+1\)$/);
+  });
+
+  test("solves a history entry's equation from its Math Actions ▸ Solve", async ({ app, screen }) => {
+    await openCalculator(app, screen);
+    const calculator = screen.getByRole("application", "CAS calculator");
+
+    for (const k of "x^2") await calculator.press(k);
+    await calculator.press("ArrowRight");
+    for (const k of "+2x=3") await calculator.press(k);
+    await calculator.press("Enter");
+    await screen.getByRole("status").filter({ hasText: "Result:" }).waitFor();
+    await calculator.press("ArrowUp");
+    await calculator.press("Shift+F10");
+    await screen.getByRole("menuitem", /Math Actions$/).tap();
+    await screen.getByRole("menuitem", /Solve \.\.\.$/).tap();
+    await screen.getByRole("dialog", "Solve").waitFor();
+    await calculator.press("Enter");
+    await calculator.press("Enter");
+
+    await expect(screen.getByRole("status")).toHaveText(/^solve\(x\^\(?2\)?\+2[·*]?x=3,x\)\. Result: x=-3 or x=1$/);
+  });
 });

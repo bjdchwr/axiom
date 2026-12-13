@@ -93,13 +93,12 @@ describe("Data & Statistics menu greying", () => {
       "Add Y Variable with Summary List",
       "Set Caption",
     ]);
-    expect(labels(dataContextMenu(page({ x: "aa" }), one))).toEqual(["Box Plot", "Histogram", "Normal Probability Plot", "Zoom", "Color"]);
-    expect(labels(dataContextMenu(page({ x: "aa", y: "bb", plot: "scatter" }), two))).toEqual(["Zoom", "Connect Data Points", "Color"]);
+    expect(labels(dataContextMenu(page({ x: "aa" }), one))).toEqual(["Box Plot", "Histogram", "Normal Probability Plot", "Zoom"]);
+    expect(labels(dataContextMenu(page({ x: "aa", y: "bb", plot: "scatter" }), two))).toEqual(["Zoom", "Connect Data Points"]);
     expect(labels(dataContextMenu(page({ y: "cc", plot: "dotchart" }), { ...NO_INFO, main: "y", yText: true, categorical: true }))).toEqual([
       "Bar Chart",
       "Pie Chart",
       "Sort",
-      "Color",
     ]);
   });
   it("a pie chart can't be split, and with a summary list keeps it", () => {
@@ -117,7 +116,7 @@ describe("Data & Statistics menu greying", () => {
     const sort = at(dataMenu(page({ x: "cc", plot: "dotchart", sort: "value" }), cat), "Actions", "Sort")!;
     expect(sort.items!.map((x) => x.label)).toEqual(["List Order", "Value Order", "Alpha Order"]);
     const bar = dataContextMenu(page({ x: "cc", plot: "bar" }), cat);
-    expect(bar.map((x) => x.label)).toEqual(["Dot Chart", "Pie Chart", "Show All Labels", "Sort", "Color"]);
+    expect(bar.map((x) => x.label)).toEqual(["Dot Chart", "Pie Chart", "Show All Labels", "Sort"]);
     expect(bar[2]!.rule).toBe(true);
     const split = dataContextMenu(page({ x: "cc", split: "gg", plot: "dotchart" }), cat).map((x) => x.label);
     expect(split).toContain("Hide Legend");
@@ -221,5 +220,41 @@ describe("Data & Statistics two-list analysis", () => {
     expect(at(m, "Analyze", "Regression", "Show Linear (a+bx)")).toBeDefined();
     expect(off(m, "Analyze", "Shade Under Function")).toBe(false);
     expect(off(dataMenu(xy({ movable: { m: 1, b: 0 } }), two), "Analyze", "Shade Under Function")).toBe(true);
+  });
+});
+
+// The ctrl menu is for what the pointer is over (each checked on a real CX II CAS).
+describe("Data & Statistics ctrl menu by pointer", () => {
+  const labels = (m: Menu) => m.map((x) => x.label);
+  const xy = (p: Partial<DataStatsPage> = {}) => page({ x: "aa", y: "bb", plot: "scatter", ...p });
+  it("adds Color over a point or a bar, not over blank paper", () => {
+    expect(labels(dataContextMenu(page({ x: "aa" }), one, [], false, { at: "point" }))).toEqual(["Box Plot", "Histogram", "Normal Probability Plot", "Zoom", "Color"]);
+    expect(labels(dataContextMenu(xy(), two, [], false, { at: "point" }))).toEqual(["Zoom", "Connect Data Points", "Color"]);
+    expect(labels(dataContextMenu(page({ x: "aa", plot: "box" }), one, [], false, { at: "empty" }))).toEqual(["Dot Plot", "Histogram", "Normal Probability Plot", "Extend Box Plot Whiskers", "Zoom"]);
+    // With no pointer on the page, selected points count as under it.
+    expect(labels(dataContextMenu(page({ x: "aa", selected: [0] }), one))).toContain("Color");
+  });
+  it("gives a histogram its Scale (the other two) and Bin Settings", () => {
+    const m = dataContextMenu(page({ x: "aa", plot: "histogram" }), one, [], false, { at: "point" });
+    expect(labels(m)).toEqual(["Dot Plot", "Box Plot", "Normal Probability Plot", "Scale", "Bin Settings", "Zoom", "Color"]);
+    expect(labels(at(m, "Scale")!.items!)).toEqual(["Percent", "Density"]);
+    expect(labels(at(m, "Bin Settings")!.items!)).toEqual(["Equal Bin Width", "Variable Bin Width"]);
+  });
+  it("over an axis, offers its variable's items", () => {
+    expect(labels(dataContextMenu(page({ x: "aa" }), one, [], false, { at: "axis", axis: "x" }))).toEqual(["Force Categorical X", "Add X Variable", "Remove X Variable", "Zoom"]);
+    expect(labels(dataContextMenu(page({ x: "aa" }), one, [], false, { at: "axis", axis: "y" }))).toEqual(["Add Variable", "Add Y Summary List"]);
+    expect(labels(dataContextMenu(page({ x: "aa", plot: "histogram" }), one, [], false, { at: "axis", axis: "y" }))).toEqual(["Add Variable", "Add Y Summary List", "Zoom"]);
+    expect(labels(dataContextMenu(xy(), two, [], false, { at: "axis", axis: "x" }))).toEqual(["Force Categorical X", "Remove X Variable", "Zoom"]);
+    expect(labels(dataContextMenu(xy(), two, [], false, { at: "axis", axis: "y" }))).toEqual(["Add Y Variable", "Force Categorical Y", "Remove Y Variable", "Zoom"]);
+  });
+  it("over a line Analyze added, takes that one away and works with it", () => {
+    const p = xy({ movable: { m: 1, b: 0 }, regression: "LinRegMx", functions: ["3", "x"], values: ["5.5"] });
+    expect(labels(dataContextMenu(p, two, [], false, { at: "movable" }))).toEqual(["Remove Movable Line", "Show Residual Squares", "Show Residual Plot", "Graph Trace", "Color"]);
+    expect(labels(dataContextMenu(p, two, [], false, { at: "regression" }))).toEqual(["Remove Regression", "Shade Under Function", "Show Residual Plot", "Graph Trace", "Color"]);
+    const fn = dataContextMenu(p, two, [], false, { at: "function", i: 1 });
+    expect(labels(fn)).toEqual(["Remove Plotted Function", "Shade Under Function", "Show Residual Plot", "Graph Trace", "Color"]);
+    expect(fn[0]!.action).toEqual({ kind: "app", id: "dsRemove:functions:1" });
+    expect(at(fn, "Show Residual Plot")!.action).toEqual({ kind: "app", id: "dsResidPlot:functions" });
+    expect(dataContextMenu(p, two, [], false, { at: "value", i: 0 })).toEqual([{ label: "Remove Plotted Value", action: { kind: "app", id: "dsRemove:values:0" } }]);
   });
 });

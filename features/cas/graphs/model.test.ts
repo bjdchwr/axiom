@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Tests for the Graphs model's pure helpers.
 import { describe, expect, it } from "vitest";
-import { autoScale, dataWindow, endNumber, fitWindow, isStandardWindow, marksAfterEdit, placePointLabels, STANDARD, windowInput, windowNumber, windowText, windowValue, withAutoScales, zoomAbout, zoomed } from "./model";
+import { autoScale, dataWindow, endNumber, fitLastX, fitOvershoot, fitWindow, isStandardWindow, marksAfterEdit, placePointLabels, STANDARD, windowInput, windowNumber, windowText, windowValue, withAutoScales, zoomAbout, zoomed } from "./model";
 
 describe("placePointLabels", () => {
   type Box = { left: number; top: number; w: number };
@@ -238,5 +238,47 @@ describe("isStandardWindow", () => {
     expect(isStandardWindow(STANDARD)).toBe(true);
     expect(isStandardWindow({ ...STANDARD, ymax: 6.6666666666667 })).toBe(true);
     expect(isStandardWindow({ xmin: -0.5, xmax: 4.5, ymin: -2.5, ymax: 8, xscl: 1, yscl: 1 })).toBe(false);
+  });
+});
+
+describe("Zoom – Fit's last sample past XMax (checked on a real CX II CAS)", () => {
+  it("lies about w/21000 past XMax, cut to one digit, plus a tenth of a tenth of that digit's place over 81", () => {
+    const cases: [number, number][] = [[0.5, 2.012345679e-5], [1, 4.012345679e-5], [2, 9.012345679e-5], [3, 1.012345679e-4], [4, 1.012345679e-4], [5, 2.012345679e-4], [6, 2.012345679e-4], [7, 3.012345679e-4], [10, 4.012345679e-4], [11, 5.012345679e-4], [15, 7.012345679e-4], [20, 9.012345679e-4], [40, 1.012345679e-3], [100, 4.012345679e-3]];
+    for (const [w, e] of cases) expect(fitOvershoot(w)).toBeCloseTo(e, 12);
+  });
+  // A rising or falling graph has its ends at XMin and just past XMax: the fit's last digits match the handheld's.
+  const fit = (f: (x: number) => number, xmin: number, xmax: number) => {
+    const xs = Array.from({ length: 321 }, (_, k) => xmin + ((xmax - xmin) * k) / 320);
+    const x = fitLastX({ ...STANDARD, xmin, xmax });
+    const w = fitWindow({ ...STANDARD, xmin, xmax }, [{ n: 1, xs, ys: xs.map(f) }, { n: 1, xs: [x], ys: [f(x)] }]);
+    return [windowNumber(w.ymin), windowNumber(w.ymax)];
+  };
+  it.each([
+    [-10, 10, "-12.0000901234568", "12.0009913580248"],
+    [0, 1, "-0.1000040123457", "1.1000441358025"],
+    [0, 3, "-0.3000101234568", "3.3001113580247"],
+    [-1, 1, "-1.2000090123457", "1.2000991358025"],
+    [5, 7, "4.7999909876543", "7.2000991358025"],
+    [0, 20, "-2.0000901234568", "22.0009913580248"],
+    [-10, 30, "-14.0001012345679", "34.0011135802469"],
+  ])("y = x on %d…%d fits %s…%s", (xmin, xmax, lo, hi) => {
+    expect(fit((x) => x, xmin, xmax)).toEqual([lo, hi]);
+  });
+  it("y = −x on the standard window fits the other way round", () => {
+    expect(fit((x) => -x, -10, 10)).toEqual(["-12.0009913580248", "12.0000901234568"]);
+  });
+  it("x³ and eˣ on the standard window, and x³ on 0…2", () => {
+    expect(fit((x) => x ** 3, -10, 10)).toEqual(["-1200.027039473779", "1200.297434211579"]);
+    expect(fit(Math.exp, -10, 10)).toEqual(["-2204.632525568977", "24250.9583260579"]);
+    expect(fit((x) => x ** 3, 0, 2)).toEqual(["-0.8001081530216", "8.8011896832374"]);
+  });
+  // (x−0.01)² from 0: its lowest sample is XMin's, its highest the one past XMax.
+  it.each([
+    [10, "-9.9807016827658", "109.7889185104237"],
+    [11, "-12.079001738704", "132.870219125744"],
+    [15, "-22.472002350408", "247.1932258544879"],
+    [100, "-999.8801404988", "10998.68274548679"],
+  ])("(x−0.01)² on 0…%d fits %s…%s", (xmax, lo, hi) => {
+    expect(fit((x) => (x - 0.01) ** 2, 0, xmax)).toEqual([lo, hi]);
   });
 });

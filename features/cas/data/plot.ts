@@ -324,6 +324,72 @@ export function ticks(lo: number, hi: number, target = 6): number[] {
   return out;
 }
 
+/** A tick on an axis: where it is, and its number when it's one of the numbered ones (the rest are short and bare). */
+export type AxisMark = { at: number; label?: string };
+
+/**
+ * One axis's ticks as the handheld draws them (checked on a real CX II CAS): a
+ * short tick at every multiple of a 1, 2 or 5 × 10^k step at least 12 of its
+ * pixels apart, and a number on every nth of them, n the fewest that keeps the
+ * numbers apart (their width and 6 pixels across, 36 pixels up the side). With 0
+ * in view the numbered ticks count from 0 (−3, 0, 3); otherwise from the first
+ * tick, numbering the middle one of each run (1.0, 2.5, 4.0 in ticks of 0.5).
+ * Up the side of a plot's counts or second list it numbers no more than three
+ * ticks (maxLabels: 0, 2, 4 for counts to 5).
+ * Every number has the step's decimals ("1.0", "1.5"). A count only takes
+ * whole steps, and a histogram's own axis whole bins (`step`). Lengths are in
+ * the handheld's pixels; `labelWidth` measures a number in them.
+ */
+export function axisMarks(
+  lo: number,
+  hi: number,
+  length: number,
+  o: { vertical: boolean; labelWidth: (s: string) => number; step?: "whole" | number; suffix?: string; maxLabels?: number },
+): AxisMark[] {
+  const range = hi - lo;
+  if (!(range > 0) || !Number.isFinite(range) || !(length > 0)) return [];
+  const per = length / range;
+  let s = NaN;
+  const base = typeof o.step === "number" && o.step > 0 ? o.step : 1;
+  for (let e = Math.floor(Math.log10(12 / per / base)) - 1; e < 400 && Number.isNaN(s); e++)
+    for (const k of [1, 2, 5]) {
+      const step = clean(base * k * 10 ** e);
+      if ((o.step === "whole" || typeof o.step === "number") && step < base - 1e-12) continue;
+      if (step * per >= 12 - 1e-9) {
+        s = step;
+        break;
+      }
+    }
+  if (!Number.isFinite(s)) return [];
+  let d = 0;
+  while (d < 12 && Math.abs(Math.round(s * 10 ** d) - s * 10 ** d) > 1e-6) d++;
+  const text = (t: number) => `${(Math.abs(t) < s * 1e-9 ? 0 : t).toFixed(d).replace(/^-/, "−")}${o.suffix ?? ""}`;
+  const first = Math.ceil(lo / s - 1e-9);
+  const last = Math.floor(hi / s + 1e-9);
+  if (last < first || last - first > 2000) return [];
+  const idx = Array.from({ length: last - first + 1 }, (_, j) => first + j);
+  const need = o.vertical ? 36 : Math.max(...idx.map((i) => o.labelWidth(text(clean(i * s))))) + 6;
+  const zero = first <= 0 && last >= 0;
+  const isNumbered = (i: number, n: number) => (zero ? ((i % n) + n) % n === 0 : (i - first) % n === Math.floor((n - 1) / 2));
+  let n = 1;
+  while (n < idx.length && (n * s * per < need - 1e-9 || idx.filter((i) => isNumbered(i, n)).length > (o.maxLabels ?? Infinity))) n++;
+  return idx.map((i) => {
+    const at = clean(i * s);
+    return isNumbered(i, n) ? { at, label: text(at) } : { at };
+  });
+}
+
+/**
+ * The room round a plot, in the handheld's pixels, as it lays the page out
+ * (checked on a real CX II CAS): 21 for an axis's name alone, the left side
+ * growing to hold its numbers (35 and the widest number's ink) and a column for
+ * the split list's category names (21 more); the foot 43 with numbers or names
+ * under the plot, 21 without.
+ */
+export function plotMargins(o: { leftLabels: number | null; bandNames?: boolean; bottomLabels: boolean }): { left: number; bottom: number } {
+  return { left: (o.bandNames ? 21 : 0) + (o.leftLabels === null ? 21 : 35 + o.leftLabels), bottom: o.bottomLabels ? 43 : 21 };
+}
+
 /** A regression's own equation (from stats.ts or stats-tests.ts, our numbers) as a function of x. */
 export function equationFn(eqn: string): (x: number) => number {
   const js = eqn

@@ -2,10 +2,11 @@
 import { describe, expect, it } from "vitest";
 import type { Key } from "../keys";
 import { newPage, type GraphsPage } from "../state/document";
-import { deY, graphKey, openParametric, openPolar, openPSurface, openScatter, PLOT_PARAMS, traceMove } from "./graph-keys";
+import { deY, graphKey, graphTableKey, openParametric, openPolar, openPSurface, openScatter, PLOT_PARAMS, traceMove } from "./graph-keys";
 import { parNames, STANDARD } from "./model";
 
 const graphs = () => newPage("graphs") as GraphsPage;
+const graphed = (): GraphsPage => ({ ...graphs(), functions: [{ n: 1, text: "x^2" } as GraphsPage["functions"][number]], editing: null });
 
 describe("Graphs keys", () => {
   it("a new page opens f1's entry line on the standard window", () => {
@@ -19,9 +20,10 @@ describe("Graphs keys", () => {
     expect(r.effect).toEqual({ define: { n: 1, text: "x^(2)" } });
     expect(r.page.editing).toBeNull();
   });
-  it("ctrl+T toggles the table", () => {
-    const g = graphs();
+  it("ctrl+T toggles the table once something is graphed, and does nothing before", () => {
+    const g = graphed();
     expect(graphKey(g, { k: "table" }).page.table).toBe(!g.table);
+    expect(graphKey(graphs(), { k: "table" }).page.table).toBe(false);
   });
 });
 
@@ -58,18 +60,26 @@ describe("Graph Trace stops", () => {
 });
 
 describe("Split-screen table", () => {
-  it("takes the keys when Ctrl+T opens it and gives them back when it closes", () => {
-    const open = graphKey(graphs(), { k: "table" }).page;
+  it("takes the keys when Ctrl+T opens it, with a column for each function, and forgets it when it closes", () => {
+    const open = graphKey(graphed(), { k: "table" }).page;
     expect(open.tableFocus).toBe(true);
-    expect(graphKey(open, { k: "table" }).page).toMatchObject({ table: false, tableFocus: false });
+    expect(open.tableState?.cols).toEqual(["f1"]);
+    expect(graphKey(open, { k: "table" }).page).toMatchObject({ table: false, tableFocus: false, tableState: undefined });
   });
-  it("scrolls a step at a time with the arrows while it has the keys, and leaves the graph alone", () => {
-    const open = { ...graphKey(graphs(), { k: "table" }).page, tableStep: 0.5 };
-    const down = graphKey(open, { k: "down" }).page;
-    expect(down.tableStart).toBe(0.5);
-    expect(graphKey(down, { k: "up" }).page.tableStart).toBe(0);
+  it("moves the cursor with the arrows while it has the keys, scrolling at the top, and leaves the graph alone", () => {
+    const open = graphKey(graphed(), { k: "table" }).page;
+    const up = graphKey(open, { k: "up" }).page;
+    expect(up.tableState?.start).toBe(-1);
+    expect(graphKey(open, { k: "down" }).page.tableState?.row).toBe(1);
     expect(graphKey(open, { k: "char", c: "x" }).page).toBe(open);
     expect(graphKey(open, { k: "esc" }).page.tableFocus).toBe(false);
+  });
+  it("closes the picker with esc before handing the keys back", () => {
+    const open = graphKey(graphed(), { k: "table" }).page;
+    const picking = graphTableKey(open, { k: "right" }).page;
+    expect(picking.tableState?.pick).toBe(0);
+    const closed = graphTableKey(picking, { k: "esc" }).page;
+    expect([closed.tableState?.pick, closed.tableFocus]).toEqual([undefined, true]);
   });
 });
 

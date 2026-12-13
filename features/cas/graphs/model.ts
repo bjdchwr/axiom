@@ -86,7 +86,7 @@ export function windowText(typed: string): string {
 /**
  * A window number with up to 13 decimal places, trailing zeros dropped, as the
  * handheld's Window Settings show it (checked on a real CX II CAS). Never more
- * than 15 significant digits, so a typed 12345.678 stays 12345.678 rather than
+ * than 16 significant digits, so a typed 12345.678 stays 12345.678 rather than
  * showing the binary float's 12345.6779999999999.
  */
 export function windowNumber(v: number): string {
@@ -96,9 +96,13 @@ export function windowNumber(v: number): string {
     const [m, e] = v.toExponential(13).split("e");
     return `${m!.replace(/\.?0+$/, "")}E${Number(e)}`;
   }
-  // 15 significant digits is as many as a float holds exactly: fewer decimals past 99.
-  const decimals = Math.max(0, Math.min(13, 14 - Math.floor(Math.log10(Math.abs(v || 1)))));
-  const fixed = v.toFixed(decimals);
+  // At most 16 significant digits, cut rather than rounded, so fewer decimals past 999: Zoom – Fit's
+  // 107.0197745302515, 10998.68274548679 and 109.7889185104237 for 109.78891851042379… (checked on a
+  // real CX II CAS). A number that's short as written (a typed 12345.678) stays as it is.
+  const short = String(Math.abs(v)).replace(/^0\.0*|\./g, "").length <= 12;
+  const cut = short ? v : Number(v.toExponential(20).replace(/^(-?\d\.\d{15})\d+/, "$1"));
+  const decimals = Math.max(0, Math.min(13, 15 - Math.floor(Math.log10(Math.abs(v || 1)))));
+  const fixed = cut.toFixed(decimals);
   const s = fixed.includes(".") ? fixed.replace(/\.?0+$/, "") : fixed;
   return s === "-0" ? "0" : s;
 }
@@ -180,6 +184,9 @@ export function cut14(v: number): number {
   return Math.sign(v) * Number(`${digits[0]}.${digits.slice(1)}e${e}`);
 }
 
+/** A number rounded to the handheld's 14 significant digits. */
+export const round14 = (v: number) => (Number.isFinite(v) && v !== 0 ? Number(v.toPrecision(14)) : v);
+
 /**
  * The window f times as wide and tall, centred on (x, y): Zoom – In is ½ and
  * Zoom – Out 2 (checked on a real CX II CAS: In about the origin from the
@@ -190,6 +197,45 @@ export function zoomAbout(w: GraphWindow, x: number, y: number, f: number): Grap
   const hx = ((w.xmax - w.xmin) * f) / 2;
   const hy = ((w.ymax - w.ymin) * f) / 2;
   const [xmin, xmax, ymin, ymax] = [x - hx, x + hx, y - hy, y + hy].map(cut14) as [number, number, number, number];
+  return { xmin, xmax, ymin, ymax, xscl: keptScale(w, "x", xmin, xmax), yscl: keptScale(w, "y", ymin, ymax), ...(w.fixed ? { fixed: w.fixed } : {}) };
+}
+
+/**
+ * The handheld's graph area in pixels. Zoom – Box's corners land on whole
+ * pixels, so its window ends are XMin + p·width/318 and YMax − q·height/212:
+ * a box from pixel (1, 56) to (150, 194) on the standard window is
+ * −9.937106918239…−0.5660377358491 by −5.5345911949686…3.1446540880503
+ * (checked on a real CX II CAS).
+ */
+export const PLOT_PX = { w: 318, h: 212 } as const;
+
+/** The whole pixel (p across from XMin, q down from YMax) nearest to (x, y). */
+export function pixelOf(w: GraphWindow, x: number, y: number): [number, number] {
+  return [Math.round(((x - w.xmin) * PLOT_PX.w) / (w.xmax - w.xmin)), Math.round(((w.ymax - y) * PLOT_PX.h) / (w.ymax - w.ymin))];
+}
+
+/** Pixel (p, q)'s place in the window. */
+export function pixelAt(w: GraphWindow, p: number, q: number): [number, number] {
+  return [w.xmin + p * ((w.xmax - w.xmin) / PLOT_PX.w), w.ymax - q * ((w.ymax - w.ymin) / PLOT_PX.h)];
+}
+
+/** (x, y) moved onto the nearest whole pixel, as the handheld's pointer always is. */
+export function snapToPixel(w: GraphWindow, x: number, y: number): [number, number] {
+  const [p, q] = pixelOf(w, x, y);
+  return pixelAt(w, p, q);
+}
+
+/**
+ * Zoom – Box's window from two corners, each on its whole pixel; null when
+ * they share a column or a row, which leaves the window as it was (checked on
+ * a real CX II CAS). A scale typed in Window Settings is kept.
+ */
+export function boxWindow(w: GraphWindow, a: { x: number; y: number }, b: { x: number; y: number }): GraphWindow | null {
+  const [pa, qa] = pixelOf(w, a.x, a.y);
+  const [pb, qb] = pixelOf(w, b.x, b.y);
+  if (pa === pb || qa === qb) return null;
+  const [xmin, ymax] = pixelAt(w, Math.min(pa, pb), Math.min(qa, qb));
+  const [xmax, ymin] = pixelAt(w, Math.max(pa, pb), Math.max(qa, qb));
   return { xmin, xmax, ymin, ymax, xscl: keptScale(w, "x", xmin, xmax), yscl: keptScale(w, "y", ymin, ymax), ...(w.fixed ? { fixed: w.fixed } : {}) };
 }
 
@@ -221,7 +267,9 @@ export function fitWindow(w: GraphWindow, samples: Samples[], points: [number, n
   const ys = [...samples.flatMap((s) => s.ys.filter(Number.isFinite)), ...points.map((p) => p[1])];
   if (!ys.length) return w;
   const span = (lo: number, hi: number) => [lo - (hi - lo) / 10, hi + (hi - lo) / 10] as const;
-  const [ylo, yhi] = [Math.min(...ys), Math.max(...ys)];
+  // The handheld keeps the lowest and highest values to its 14 digits before padding them: y = x's
+  // top at 10.000901234568 fits to 12.0009913580248, not …247 (checked on a real CX II CAS).
+  const [ylo, yhi] = [Math.min(...ys), Math.max(...ys)].map(round14) as [number, number];
   if (yhi - ylo < 1e-9 && !points.length) return w;
   // Fit leaves both scales Auto (checked on a real CX II CAS).
   let out: GraphWindow = { ...withAutoScales(w), text: { xmin: w.text?.xmin, xmax: w.text?.xmax } };
@@ -239,6 +287,31 @@ export function fitWindow(w: GraphWindow, samples: Samples[], points: [number, n
   }
   return out;
 }
+
+/**
+ * How far past XMax Zoom – Fit's last sample lies, for a window w wide. The
+ * handheld samples from XMin exactly to a point just beyond XMax, so a rising
+ * graph's top is taken a hair past the edge: y = x on −10…10 has its top at
+ * x = 10.000901234568 and fits −12.0000901234568…12.0009913580248, and x²−3's
+ * top is there too. (Its samples in between are adaptive, which this doesn't
+ * follow.) The gap is about w/21000 cut to one significant digit d·10^k, then
+ * 10^k/81 more (0.0123456…): 9.0123456790e-4 for w = 20, 4.0123456790e-5 for
+ * w = 1, 1.0123456790e-3 for w = 40 (checked on a real CX II CAS for widths
+ * 0.5 to 100, whatever XMin is).
+ */
+export function fitOvershoot(w: number): number {
+  if (!(w > 0) || !Number.isFinite(w)) return 0;
+  const v = w * FIT_GAP;
+  const k = Math.floor(Math.log10(v));
+  const p = 10 ** k;
+  // The digit as the handheld cuts it, with a hair of slack for binary rounding (2·4.75e-5 is 9.5e-5, not 9.4999…).
+  const d = Math.min(9, Math.max(1, Math.floor(v / p + 1e-9)));
+  return p * (d + 1 / 81);
+}
+const FIT_GAP = 4.75e-5;
+
+/** Zoom – Fit's last sample: just past XMax, to the handheld's 14 digits (10.000401234568 on 0…10). */
+export const fitLastX = (w: GraphWindow) => round14(w.xmax + fitOvershoot(w.xmax - w.xmin));
 
 /**
  * Zoom – Data: the scatter plots' points with a tenth of their spread added
