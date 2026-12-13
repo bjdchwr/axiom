@@ -1,8 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 /**
- * A document to .tns, mirroring import.ts. Experimental: the XML follows the
- * structure of real documents, but only the user's own handheld can confirm
- * TI's software opens it.
+ * A document to .tns, mirroring import.ts. The XML follows the structure of real
+ * documents, and each kind of page was checked on a real CX II CAS, both ways.
  *   Calculator → TI.Scratchpad rows (typed input, shown result)
  *   Lists      → tabulator columns (name, cells as typed, values)
  *   Python     → TI.PythonEditor + the .py file; Shell → TI.PythonShell

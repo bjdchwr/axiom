@@ -207,7 +207,7 @@ export function ShareMenu({
                 <FileTile
                   icon={<Download className="size-4" />}
                   title=".tns file"
-                  note="For TI's software (experimental)"
+                  note="For TI's software and the handheld"
                   onClick={() => {
                     onDownloadTns();
                     setOpen(false);

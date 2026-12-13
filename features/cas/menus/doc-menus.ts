@@ -91,7 +91,7 @@ export function docMenu(s: DocMenuState = { redo: true, layout: 1 }): Menu {
       // Greyed on the handheld for a document that carries no copyright notice, which none made here does
       // (checked on a real CX II CAS). Axiom's own notice is in the page's Settings.
       na("View copyright information", "the document has no copyright information"),
-      rule(app("Download .tns (experimental)", "fileDownload")),
+      rule(app("Download .tns", "fileDownload")),
     ]),
     sub("Edit", [
       { ...app("Undo", "editUndo"), hint: "Ctrl+Z" },
