@@ -30,57 +30,72 @@ import { cue, setSounds, setVolume, unlockSounds } from "./sound";
 import { cn } from "@/shared/lib/utils";
 import { textBoxKey } from "./text-box";
 import { historySaid, markSaid, menuSaid, pageSaid, toolSaid, wizardSaid } from "./a11y";
-import { calcKey, isTemplateWizard, wizardInsert, wizardLinear } from "./calculator/calc-keys";
+import { calcKey, isTemplateWizard, mathActionEdit, wizardInsert, wizardLinear } from "./calculator/calc-keys";
 import { CalculatorApp } from "./calculator/calculator-app";
 import { CasEngine, definedFunctions, definedNames, type EngineProgress, type EngineStatus } from "./engine/client";
 import { definedSources, readDefinition } from "./engine/program";
-import { fillRegion, groupIndex, groupWithNext, moveSplit, nextRegion, selectLayout, splitWith, swapApp, ungroup, unitOf, units } from "./state/layout";
+import { fillRegion, groupIndex, groupWithNext, LAYOUTS, moveSplit, nextRegion, selectLayout, splitWith, swapApp, ungroup, unitOf, units } from "./state/layout";
 import { deletePage, deleteProblem, movePage, renameProblem } from "./state/pages";
+import { changesContent } from "./state/dirty";
+import { storedValueKey, storesToValue, withStoredValues } from "./tns/sym";
 import { LayoutFrame } from "./screen/layout-frame";
 import { PageSorter } from "./screen/page-sorter";
 import { libraryDefinition, loadLibraries } from "./files/library";
 import { DEFAULT_SETTINGS, evaluate, withAnswer, type Settings } from "./engine/evaluate";
 import type { ProgramIO } from "./engine/eval-program";
 import { formatFloat, unrounded } from "./engine/format";
-import { analyze } from "./graphs/analyze";
+import { analyze, valueAt } from "./graphs/analyze";
 import {
   graphKey,
   nextFree,
   deY,
   openDE,
+  openScatter,
   openEntry,
   openParametric,
   openPolar,
   openSequence,
   openSurface,
   openPSurface,
+  editPicked3d,
   rowOf,
+  startZoomAt,
   startZoomBox,
   zoomBoxAt,
   openRelation,
   startTool,
+  graphTableKey,
+  pageTableFns,
   type GraphEffect,
 } from "./graphs/graph-keys";
-import { FunctionTable, GraphsApp, graphFunctions, type TableFn } from "./graphs/graphs-app";
+import { GraphsApp, graphFunctions } from "./graphs/graphs-app";
+import { FunctionTable } from "./table/function-table";
+import * as fnt from "./table/fn-table";
+import type { FnTableState, TableFn } from "./table/fn-table";
+import { columnMenu, tableContextMenu } from "./table/table-menu";
 import { deDefinition, fnBody, pageDefinitions, polarXY } from "./graphs/definitions";
 import { recognise } from "./graphs/mathdraw";
 import { Graph3D, psurfaceNames, surfaceName } from "./graphs/graph3d";
+import { graph3dDone, graph3dView, graph3dWizard, turn3d } from "./graphs/view3d";
 import { classify as classifyConic, feature as conicFeature, type ConicFeature } from "./graphs/conics";
-import { parseTerms, SEQ_TERMS, seqDefinition, seqName, seqTermsCommand } from "./graphs/sequence";
-import { autoScale, fnName, marksAfterEdit, parNames, sameMark, relName, STANDARD, zoomed, type Mark, type Samples, type TraceStop } from "./graphs/model";
+import { seqDefinition } from "./graphs/sequence";
+import { autoScale, fitLastX, fitWindow, fnName, isPar, marksAfterEdit, parNames, sameMark, relName, STANDARD, dataWindow as zoomDataWindow, windowInput, windowNumber, windowText, windowValue, withAutoScales, zoomed, type Mark, type Samples, type TraceStop } from "./graphs/model";
 import { Keypad } from "./keypad/keypad";
 import { keyFromEvent, typedKeys, type Key } from "./keys";
 import { comboOf, dialogToWizard, Extensions, reservedReason, withPacks } from "./extend";
 import { isReservedName, parse, type Ast } from "./math/ast";
 import { print } from "./math/print";
-import { RENAME_IN, translate } from "./engine/translate";
+import { giacName, RENAME_IN, translate } from "./engine/translate";
 import { DE_DEFAULTS, type RelationOp, type Slider } from "./state/document";
-import { CARET, emptyEdit, insertText, selectBetween, selectedNodes, selection, selectionText, setRow, templateNode } from "./math/editor";
+import { CARET, emptyEdit, insertText, selectBetween, selectedNodes, selection, selectionText, setRow } from "./math/editor";
 import { fromPaste as pasted, rowToLatex, rowToMathML } from "./math/latex";
 import { DefinedNames } from "./math/render";
 import { astToRow, chars, rowToLinear, type Row } from "./math/tree";
-import { calculatorContextMenu, calculatorMenu } from "./menus/calculator-menu";
-import { graph3dContextMenu, graphsContextMenu, graphsMenu } from "./menus/graphs-menu";
+import { calculatorContextMenu, calculatorMenu, mathMenu } from "./menus/calculator-menu";
+import { MATH_ACTION } from "./menus/math-actions";
+import { graph3dContextMenu, graphsContextMenu, graphsMenu, graphsObjectContextMenu } from "./menus/graphs-menu";
+import { graphsPointerMenu, menuObjs } from "./menus/graphs-context";
+import { clickObj, colourObjs, deleteObjs, hideObj, menuFor, PAGE, pickedObjs, showLabel, togglePins, traceOn, type GraphMenuFor, type GraphTarget } from "./graphs/targets";
 import { clickAsKeys, MenuOverlay, menuKeyPress, openMenu, openMenuOn, type MenuState } from "./menus/menu";
 import { type Menu, type MenuAction, type MenuItem, type WizardField } from "./menus/types";
 import { paletteCommands, templateCommands, type Command } from "./menus/command-list";
@@ -98,7 +113,7 @@ import { PALETTE, paletteKeyPress, pickCell, TemplatePalette } from "./menus/pal
 import { FinanceSolver, financeKeyPress, financePick, newFinance, PMT_AT, type FinanceState } from "./finance/finance-solver";
 import { openWizard, WizardDialog, wizardKeyPress, wizardPick, type WizardState } from "./menus/wizard";
 import { download, screenPng } from "./screen/capture";
-import { ADD_PAGE, browseContextMenu, browseMenu, DOC_MENU, docMenu, SETTINGS_MENU, type BrowseMenuState } from "./menus/doc-menus";
+import { ADD_PAGE, browseContextMenu, browseMenu, colorFrom, DOC_MENU, docMenu, SETTINGS_MENU, type BrowseMenuState, type DocMenuState } from "./menus/doc-menus";
 import { ICON_PLANS, withIcons } from "./menus/icons";
 import { app as menuApp, off as menuOff, rule as menuRule, sub as menuSub } from "./menus/types";
 import { BROWSE_START, BrowseScreen, browseKeyPress, targetFolder, UNSAVED, UNSAVED_ROW, visibleRows, type BrowseState } from "./files/browse";
@@ -106,27 +121,27 @@ import { HOME_START, HomeScreen, homeKeyPress, type HomeAction, type HomeSel } f
 import * as files from "./files/store";
 import { addFiles, record } from "./files/upload";
 import { classify, decodeTns } from "./tns/decode";
-import { droppedMessage, exportTns } from "./tns/export";
+import { addLoss, droppedMessage, exportTns, leftOut, type ExportLoss } from "./tns/export";
 import { writeToDisk } from "./files/disk";
 import { isShareFragment, readShareFragment, AXIOM_EXT, axiomFile, shareFragment } from "./files/share";
 import { ShareMenu } from "./screen/share-menu";
 import { AddonIcons, ChromeButton, Island, KeysButton, LAYOUT_SPRING, MoreMenu, PaperTabs, PhoneTabs, PictureButtons, ScreenStrip, SettingsButton, SplitPane, slotEnter, slotKind } from "./screen/layouts";
 import { importTns } from "./tns/import";
 import { ListsApp } from "./lists/lists-app";
-import { listsContextMenu, listsMenu, PALETTE as COLOUR_PALETTE, type ListsMenuInfo } from "./lists/lists-menu";
+import { listsContextMenu, listsMenu, listsVarMenu, PALETTE as COLOUR_PALETTE, type ListsMenuInfo } from "./lists/lists-menu";
 import * as sheet from "./lists/sheet";
 import { NotesApp, UnsupportedApp, type NotesApi } from "./notes/notes-app";
 import { placedSliders } from "./notes/model";
-import { notesContextMenu, notesMenu } from "./notes/notes-menu";
+import { mathBoxAttributes, notesContextMenu, notesMenu, readMathBoxAttributes } from "./notes/notes-menu";
 import { DataStatsApp } from "./data/data-app";
-import { dataContextMenu, dataMenu } from "./data/data-menu";
+import { dataContextMenu, dataMenu, type DataUnder } from "./data/data-menu";
 import { dataKey, dataTakesEsc } from "./data/keys";
-import { GeometryApp, geometryKey, selectionAction, SELECTION_ACTION, VIEW as GEO_VIEW, zoomed as zoomedGeo } from "./geometry/geometry-app";
+import { GeometryApp, geometryKey, selectionAction, SELECTION_ACTION, VIEW as GEO_VIEW, withAnalyticWindow, zoomed as zoomedGeo } from "./geometry/geometry-app";
 import { COLOUR_OPTIONS } from "./graphs/colours";
-import { geometryContextMenu, onGraphsPage, geometryMenu, type RecentItem } from "./geometry/geometry-menu";
+import { geometryContextMenu, onGraphsPage, geometryMenu, type GeoUnder, type RecentItem } from "./geometry/geometry-menu";
 import { freeNames } from "./geometry/numeric";
 import { ASKS, nextId as nextGeoId, nextLabel as nextGeoLabel, remove as removeGeo, resolve as resolveGeo, transformWith, TOOL_NAMES as GEO_TOOLS, VAR_NAME, type GeoTool } from "./geometry/model";
-import { NO_INFO, ONE_VAR, type DataInfo } from "./data/plot";
+import { effectivePlot, logicalPage, NO_INFO, ONE_VAR, type DataInfo } from "./data/plot";
 import type { GraphWindow } from "./graphs/model";
 import { PythonCanvas, PythonEditor, PythonShell, type DrawOp } from "./python/python-app";
 import { python, type PyStatus } from "./python/runner";
@@ -142,6 +157,7 @@ import type { AgentDialog } from "./addons/ai/tools";
 import type { AddonCommand, AddonModule, AddonProps, AgentHost, DocActions, DocBinding, DocInfo, ExtendApi, KeypadProps, MenuWatcher, Surface } from "./addons/api";
 import { activeAddons, ADDONS, installed, opensAs, type AddonEntry } from "./addons/registry";
 import { AddonsPanel } from "./addons/addons-panel";
+import { AddonIcon } from "./addons/addon-icon";
 import { AddonLinkBanner } from "./addons/link-banner";
 import { LIGHT, PanelWindow } from "./addons/kit/panel";
 import { clearPrefs, clearTestPrefs, load, pref, restoreOf, save, setPref, type Saved } from "./state/persist";
@@ -252,8 +268,8 @@ function geoSettingsWizard(s: GeoSettings, grid: { value: string; enabled: boole
     title: "Graphs & Geometry Settings",
     arrows: false,
     fields: [
-      { label: "Display Digits:", value: (s.digits ?? "Float 3").replace(/^Float(\d)/, "Float $1"), options: GEO_DIGITS },
-      { label: "Graphing Angle:", value: s.graphAngle ?? "Auto", options: ["Auto", "Radian", "Degree"] },
+      { label: "Display Digits:", value: (s.digits ?? "Float 4").replace(/^Float(\d)/, "Float $1"), options: GEO_DIGITS },
+      { label: "Graphing Angle:", value: s.graphAngle ?? "Auto", options: ["Auto", "Radian", "Degree", "Gradian"] },
       { label: "Geometry Angle:", value: s.geoAngle ?? "Degree", options: ["Auto", "Radian", "Degree"] },
       { label: "Grid:", value: grid.value, options: ["No Grid", "Dot Grid", "Lined Grid"], disabled: !grid.enabled },
       { label: "Automatically hide plot labels", value: yn(s.hideLabels, false), check: true },
@@ -268,6 +284,8 @@ function geoSettingsWizard(s: GeoSettings, grid: { value: string; enabled: boole
 }
 /** A Geometry page's height for its width, as Window Settings gives it (−10 to 10 across is −6.67 to 6.67 up). */
 const GEO_ASPECT = 2 / 3;
+/** Grid's choices in the settings, by the page's grid. */
+const GRID_NAMES = { none: "No Grid", dot: "Dot Grid", line: "Lined Grid" } as const;
 /** Display Digits' choices, as the settings list them. */
 const GEO_DIGITS = ["Float", ...Array.from({ length: 12 }, (_, i) => `Float ${i + 1}`), ...Array.from({ length: 13 }, (_, i) => `Fix ${i}`)];
 /** The settings back from the dialog's values (Display Digits … Automatically label points). */
@@ -334,6 +352,22 @@ const freshScratch = (): Saved => ({ doc: withScratchPages(newDocument()), setti
 const stem = (name: string) => name.replace(/\.tns$/i, "");
 
 /**
+ * A problem's Graphs pages' own copies of their curves (graphs/definitions.ts), in the engine
+ * holding that problem's variables: on opening, and whenever the problem is shown again (an
+ * opened .tns brings no engine definitions for its other problems, so their pages had none).
+ * Those already among the engine's definitions came back with them.
+ */
+async function definePages(e: CasEngine, pages: Page[], problem: number, settings: Settings) {
+  for (const pg of pages)
+    if (pg.kind === "graphs" && problemOf(pg) === problem)
+      for (const d of pageDefinitions(pg, settings)) {
+        if (e.saved.includes(d)) continue;
+        await e.giac(d);
+        e.remember(d);
+      }
+}
+
+/**
  * The whole calculator: one document, its pages, the engine, and the key
  * routing that sends every key press (keyboard or keypad) to the active
  * page, or to whichever menu or dialog is open over it.
@@ -353,6 +387,13 @@ export function CasApp() {
   const [doc, setDoc] = useState<CasDocument>(newDocument);
   const [settings, setSettings] = useState<Settings>(DEFAULT_SETTINGS);
   const [status, setStatus] = useState<EngineStatus>("loading");
+  /**
+   * A document's definitions are still going into the engine (opening it, or the
+   * last visit's at start-up): its pages wait, or a Graphs page would sample its
+   * curves before they're defined and stay blank.
+   */
+  const [definingDoc, setDefiningDoc] = useState(false);
+  const engineReady = !definingDoc && (status === "ready" || status === "busy");
   const [progress, setProgress] = useState<EngineProgress | null>(null);
   // The first visit's loading screen stands in for the engine pill until it flies into its place.
   const [splash, setSplash] = useState(false);
@@ -385,6 +426,8 @@ export function CasApp() {
   const engine = useRef<CasEngine | null>(null);
   const lastAns = useRef<Ast | undefined>(undefined);
   const samples = useRef<Samples[]>([]);
+  /** The Graphs page's parametric, polar and scatter points, which Zoom – Fit takes in too. */
+  const fitPoints = useRef<[number, number][]>([]);
   const busy = useRef(false);
   const root = useRef<HTMLDivElement>(null);
   const screenBox = useRef<HTMLDivElement>(null);
@@ -506,6 +549,8 @@ export function CasApp() {
   const fillTarget = useRef<{ group: number; slot: number } | null>(null);
   /** Edit ▸ Copy and Cut: the latest render's (they read the selection). */
   const editOps = useRef({ copy: () => {}, cut: () => {} });
+  /** Something has been cut or copied here: until then the ctrl menus grey Paste, as the handheld does. */
+  const clipUsed = useRef(false);
   /** A Notes page in another region gets its own handle, so the active one's isn't replaced. */
   const otherNotes = useRef<NotesApi | null>(null);
   const [confirm, setConfirm] = useState<{ title: string; lines: string[]; ok: () => void; buttons?: Choice[] } | null>(null);
@@ -611,17 +656,16 @@ export function CasApp() {
       // The engine is given the active problem's definitions below: no swap on opening.
       shownProblem.current = problemOf(saved.doc.pages[saved.doc.active]);
       opening.current = shownProblem.current;
+      setDefiningDoc(true);
       setDoc(saved.doc);
       setSettings(saved.settings);
-      startupReady.current = e.restore(saved.definitions).then(async () => {
-        // Each Graphs page's own names, for documents saved before pages had them.
-        for (const pg of saved.doc.pages)
-          if (pg.kind === "graphs")
-            for (const d of pageDefinitions(pg, saved.settings)) {
-              await e.giac(d);
-              e.remember(d);
-            }
-      });
+      startupReady.current = e
+        .restore(saved.definitions)
+        .then(async () => {
+          // Each Graphs page's own names, for documents saved before pages had them.
+          await definePages(e, saved.doc.pages, shownProblem.current, saved.settings);
+        })
+        .finally(() => setDefiningDoc(false));
       setDefined(definedNames(saved.definitions));
     }
     else {
@@ -645,10 +689,42 @@ export function CasApp() {
   // Opening a document isn't a change.
   const current = useRef({ doc, settings, openPath, isScratch, dirty });
   current.current = { doc, settings, openPath, isScratch, dirty };
+  /**
+   * The values of the variables whose definition names another (b:=a^2), as the engine holds them,
+   * by storedValueKey (tns/sym.ts): read once the engine has them, so a saved or exported document
+   * keeps b as 25, as the handheld does, and not as a^2 (which would follow a changed later).
+   */
+  const storedValues = useRef(new Map<string, string>());
+  /** The engine's definitions as a document keeps them: each such variable as its value. */
+  const engineDefs = useCallback(() => withStoredValues(engine.current?.saved ?? [], storedValues.current), []);
   const snapshot = useCallback((): Saved => {
     const { doc: d, settings: st } = current.current;
-    return { doc: d, settings: st, definitions: engine.current?.saved ?? [] };
-  }, []);
+    return { doc: d, settings: st, definitions: engineDefs() };
+  }, [engineDefs]);
+  useEffect(() => {
+    const e = engine.current;
+    if (!e || !engineReady) return;
+    const defs = e.saved;
+    const wanted = [...storesToValue(defs)].map(([name, i]) => [name, storedValueKey(defs, i)] as const);
+    // Only what the definitions still need is kept (another problem's went into the document as it was left).
+    storedValues.current = new Map(wanted.flatMap(([, key]) => (storedValues.current.has(key) ? [[key, storedValues.current.get(key)!]] : [])));
+    let gone = false;
+    void (async () => {
+      for (const [name, key] of wanted) {
+        if (gone) return;
+        if (storedValues.current.has(key)) continue;
+        // The value as stored (eval one level: c:=x^2+q stays x^2+q after q:=2), as text.
+        const m = /^"([\s\S]*)"$/.exec((await e.giac(`string(eval(${name},1))`)).trim());
+        const value = m?.[1]!.replace(/""/g, '"');
+        // A decimal is left as it was worked out: Giac's text has fewer digits than the engine holds.
+        if (gone || !value || /error/i.test(value) || /\d\.\d|(^|\D)\.\d/.test(value)) continue;
+        storedValues.current.set(key, value);
+      }
+    })();
+    return () => {
+      gone = true;
+    };
+  }, [defined, engineReady]);
   // My Documents ▸ Back Up Everything: every document and the Scratchpad, the open one as it is now, saved or not.
   const backupAll = useCallback(() => {
     const c = current.current;
@@ -666,13 +742,18 @@ export function CasApp() {
     }
     else setPref("current", { saved: snapshot(), path: c.openPath, dirty: c.dirty } satisfies Cached);
   }, [snapshot]);
+  /** The document and settings the last run below saw: a change is only unsaved work if it changes what the file holds. */
+  const seen = useRef({ doc, settings });
   useEffect(() => {
+    const before = seen.current;
+    seen.current = { doc, settings };
     if (!restored.current) return;
     if (skipSave.current) {
       skipSave.current = false;
       return;
     }
-    if (!current.current.isScratch) {
+    // Moving between pages, or an opened file's variables going into the engine, is kept but isn't a change (state/dirty.ts).
+    if (!current.current.isScratch && (JSON.stringify(settings) !== JSON.stringify(before.settings) || changesContent(before.doc, doc))) {
       setDirty(true);
       current.current.dirty = true;
     }
@@ -719,7 +800,7 @@ export function CasApp() {
     const from = shownProblem.current;
     if (!e || from === activeProblem) return;
     shownProblem.current = activeProblem;
-    const leaving = e.saved;
+    const leaving = engineDefs();
     const arriving: string[] = latestDoc.current.problems?.[String(activeProblem)] ?? [];
     setDoc((d) => {
       const problems: Record<string, string[]> = { ...(d.problems ?? {}), [String(from)]: leaving };
@@ -727,11 +808,18 @@ export function CasApp() {
       return { ...d, problems };
     });
     lastAns.current = undefined;
+    // The problem's pages wait for its variables and curves, as on opening (a Graphs page sampled before would stay blank).
+    setDefiningDoc(true);
     void (async () => {
-      await e.clearAll();
-      await e.restore(arriving);
-      setDefined(definedNames(arriving));
-      await applyPending(activeProblem);
+      try {
+        await e.clearAll();
+        await e.restore(arriving);
+        await definePages(e, latestDoc.current.pages, activeProblem, current.current.settings);
+        setDefined(definedNames(e.saved));
+        await applyPending(activeProblem);
+      } finally {
+        setDefiningDoc(false);
+      }
     })();
   }, [activeProblem]); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -887,6 +975,9 @@ export function CasApp() {
   const setPython = useCallback((fn: (p: PythonPage) => PythonPage) => update("python", fn), [update]);
   const setData = useCallback((fn: (p: DataStatsPage) => DataStatsPage) => update("datastats", fn), [update]);
   const setGeo = useCallback((fn: (p: GeometryPage) => GeometryPage) => update("geometry", fn), [update]);
+  // What the pointer is over on a Geometry page, and on a Data & Statistics page: the ctrl menu is for it, as on the handheld.
+  const geoPointer = useRef<GeoUnder | undefined>(undefined);
+  const dataPointer = useRef<DataUnder | undefined>(undefined);
   /** A Graphs page's construction (Geometry ▸ tools on the graph), changed as a Geometry page would be. */
   const setGraphGeo = useCallback(
     (fn: (p: GeometryPage) => GeometryPage) =>
@@ -937,6 +1028,16 @@ export function CasApp() {
     const lists = (engine.current?.saved ?? []).filter((s) => /^[A-Za-z]\w*\s*:=\s*\[(?!\[)/.test(s.trim()));
     for (const n of definedNames(lists)) out.add(n);
     return [...out].sort();
+  }, []);
+  /** Whether a list of the problem holds text (a categorical list), from its Lists & Spreadsheet column or its definition. */
+  const listHoldsText = useCallback((name: string): boolean => {
+    const d = latestDoc.current;
+    const problem = problemOf(d.pages[d.active]);
+    for (const p of d.pages)
+      if (p.kind === "lists" && problemOf(p) === problem)
+        for (const c of p.cols) if (c.name === name) return [...c.cells, ...(c.values ?? [])].some((v) => /"/.test(v ?? ""));
+    const def = (engine.current?.saved ?? []).filter((s) => new RegExp(`^${name}\\s*:=\\s*\\[`).test(s.trim())).at(-1);
+    return Boolean(def && /"/.test(def));
   }, []);
   /** Update a page by id, whichever page is active (a Shell printing while another page is shown). */
   const updatePage = useCallback((id: number, fn: (p: Page) => Page) => {
@@ -1402,7 +1503,8 @@ export function CasApp() {
         setGraphs((g) => {
           const rest = g.functions.filter((f) => f.n !== n);
           const marks = marksAfterEdit(g, n, text);
-          return { ...g, functions: [...rest, { n, text, row }].sort((a, b) => a.n - b.n), marks, ...(marks !== g.marks ? { selected: undefined } : {}) };
+          // A label hidden on its own comes back with its graph entered again.
+          return showLabel({ ...g, functions: [...rest, { n, text, row }].sort((a, b) => a.n - b.n), marks, ...(marks !== g.marks ? { selected: undefined } : {}) }, { kind: "fn", n });
         });
       } else if ("relation" in effect) {
         // rel1: x²+y²=4 becomes rel1_(x,y) = left − right, which the graph
@@ -1474,8 +1576,8 @@ export function CasApp() {
         try {
           const [xText, yText] = xy ?? [texts[0]!, texts[1]!];
           defs = [
-            `${parNames(p.id, n)[0]}(t):=${translate(parse(xText), settings).giac}`,
-            `${parNames(p.id, n)[1]}(t):=${translate(parse(yText), settings).giac}`,
+            `${parNames(p.id, n, polar)[0]}(t):=${translate(parse(xText), settings).giac}`,
+            `${parNames(p.id, n, polar)[1]}(t):=${translate(parse(yText), settings).giac}`,
           ];
           range = [];
           for (const t of texts.slice(polar ? 1 : 2))
@@ -1499,7 +1601,8 @@ export function CasApp() {
         say(polar ? `Plotted r${n}(θ)=${texts[0]}` : `Plotted x${n}(t)=${texts[0]}, y${n}(t)=${texts[1]}`);
         offerSliders(polar ? texts.slice(0, 1) : texts.slice(0, 2), polar ? ["θ"] : ["t"], p);
         setGraphs((g) => {
-          const rest = (g.parametrics ?? []).filter((c) => c.n !== n);
+          // Polar curves are numbered apart from parametric ones: r1 replaces r1, not x1.
+          const rest = (g.parametrics ?? []).filter((c) => !isPar(c, n, polar));
           const curve = {
             n,
             x: texts[0]!,
@@ -1534,7 +1637,7 @@ export function CasApp() {
             return chars(text);
           }
         })();
-        setGraphs((g) => ({ ...g, surfaces: [...(g.surfaces ?? []).filter((s) => s.n !== n), { n, text, row }].sort((a, b) => a.n - b.n) }));
+        setGraphs((g) => ({ ...g, surfaces: [...(g.surfaces ?? []).filter((s) => s.n !== n), { ...(g.surfaces ?? []).find((s) => s.n === n), n, text, row }].sort((a, b) => a.n - b.n), view3d: { ...g.view3d, pick: `z${n}` } }));
       } else if ("plotParams" in effect) {
         // The … button: tmin, tmax, umin and umax, as the parametric entry holds them.
         const r = p.parDraft?.range ?? [];
@@ -1562,8 +1665,14 @@ export function CasApp() {
           e.remember(d);
         }
         say(`Plotted xp${n}(t,u)=${texts[0]}, yp${n}(t,u)=${texts[1]}, zp${n}(t,u)=${texts[2]}`);
-        const surface = { n, texts, rows: texts.map(rowOf), range: nums };
-        setGraphs((g) => ({ ...g, psurfaces: [...(g.psurfaces ?? []).filter((s) => s.n !== n), surface].sort((a, b) => a.n - b.n) }));
+        const surface = { ...(p.psurfaces ?? []).find((s) => s.n === n), n, texts, rows: texts.map(rowOf), range: nums };
+        setGraphs((g) => ({ ...g, psurfaces: [...(g.psurfaces ?? []).filter((s) => s.n !== n), surface].sort((a, b) => a.n - b.n), view3d: { ...g.view3d, pick: `xp${n}` } }));
+      } else if ("scatter" in effect) {
+        // s1: the x and y lists as typed, plotted from the problem's lists (graphs-app reads them when it draws).
+        const { n, texts } = effect.scatter;
+        const [x, y] = texts.map((t) => t.trim().toLowerCase()) as [string, string];
+        say(`Plotted s${n}: x ${x}, y ${y}`);
+        setGraphs((g) => ({ ...g, scatters: [...(g.scatters ?? []).filter((s) => s.n !== n), { ...(g.scatters ?? []).find((s) => s.n === n), n, x, y }].sort((a, b) => a.n - b.n) }));
       } else if ("sequence" in effect) {
         // u1(n) = f(n, u1(n−1), …), its initial terms, and the n range: an engine function and the page's entry.
         const { n, texts } = effect.sequence;
@@ -1708,6 +1817,55 @@ export function CasApp() {
     },
     [settings, updatePage],
   );
+
+  /**
+   * Linked cells and Data Capture columns follow the problem's variables
+   * (sheet.followVariables): after anything defines a variable (a Calculator
+   * store, a slider let go, a stored measurement dragged), and with `manual`
+   * when the capture key (ctrl .) is pressed. A linked cell worked out by a
+   * formula can't be changed from outside: its value goes back, with the
+   * handheld's message (checked on a real CX II CAS). One run at a time.
+   */
+  const following = useRef<Promise<void>>(Promise.resolve());
+  const followLists = useCallback(
+    (manual = false) =>
+      (following.current = following.current.then(async () => {
+        const e = engine.current;
+        if (!e) return;
+        const d = latestDoc.current;
+        const problem = problemOf(d.pages[d.active]);
+        const sheets = d.pages.filter((q): q is ListsPage => q.kind === "lists" && problemOf(q) === problem && sheet.watchedNames(q, manual).length > 0);
+        if (!sheets.length) return;
+        // A variable's value as a cell shows it; null once DelVar has taken it away, undefined when it can't be told.
+        const saved = e.saved;
+        const values = new Map<string, string | null | undefined>();
+        for (const n of new Set(sheets.flatMap((q) => sheet.watchedNames(q, manual)))) {
+          const last = [...saved].reverse().find((s) => new RegExp(`^\\s*(${n}\\s*(\\([^)]*\\))?\\s*:=|purge\\((.*,)?\\s*${n}\\s*(,.*)?\\))`).test(s));
+          if (last === undefined) values.set(n, undefined);
+          else if (/^\s*purge\(/.test(last)) values.set(n, null);
+          else
+            try {
+              const r = await evaluate(n, e.giac, { settings: current.current.settings });
+              values.set(n, r.ok && r.outputText !== n ? r.outputText : undefined);
+            } catch {
+              values.set(n, undefined);
+            }
+        }
+        let refused = false;
+        for (const q of sheets) {
+          const now = latestDoc.current.pages.find((x) => x.id === q.id);
+          if (now?.kind !== "lists" || now.edit) continue;
+          const r = sheet.followVariables(now, (n) => values.get(n), manual);
+          if (r.refused.length) refused = true;
+          if (r.changed) updatePage(q.id, () => r.page);
+          if (r.changed || r.refused.length) await recalcLists(r.page);
+        }
+        if (refused) setError("Error: Cannot accept change: Invalid input.");
+      })),
+    [recalcLists, updatePage],
+  );
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  useEffect(() => void followLists(), [defined]);
 
   /**
    * A point dragged in Data & Statistics: the values it now has, written back
@@ -1894,21 +2052,25 @@ export function CasApp() {
         // A Geometry tool (or a picked object) on the graph takes esc, del and the arrows first.
         const next = geometryKey(geoOfGraph(page), key)!;
         setGraphGeo(() => next);
+      } else if (page?.kind === "graphs" && page.table && page.tableFocus && page.view !== "3d" && key.k !== "table") {
+        // The split-screen table has the keys (table/fn-table.ts), with the whole problem's functions to pick from.
+        const r = graphTableKey(page, key, tableFnsOf(page));
+        setGraphs(() => r.page);
+        if (r.define) void defineTableFn(page, r.define.label, r.define.text);
+        if (r.menu && r.page.tableState) showMenu(columnMenu(r.page.tableState));
       } else if (page?.kind === "graphs") {
         const { page: next, effect } = graphKey(page, key, takenFns);
         setGraphs(() => next);
         if (effect) void runGraphEffect(next, effect);
+      } else if (page?.kind === "lists" && key.k === "table" && !page.edit) {
+        // Ctrl+T: Table ▸ Switch to Table, and back, as on the handheld.
+        runAction({ kind: "app", id: "listsTable" });
       } else if (page?.kind === "lists" && page.table) {
-        // The function table scrolls a step at a time with ▲ ▼; the spreadsheet under it takes no keys.
-        const t = page.table;
-        const resized = t.resize ? sheet.tableResizeKey(page, key, tableColumns(page, problemFunctions(doc, problemOf(page))).length) : null;
-        if (resized) setLists(() => resized);
-        else if (key.k === "up" || key.k === "down") setLists((p) => ({ ...p, table: { ...t, start: t.start + (key.k === "down" ? t.step : -t.step) } }));
-        // ◄ ► pick a function's column, for Delete Column, Choose… and Edit Expression.
-        else if (key.k === "left" || key.k === "right") {
-          const count = tableColumns(page, problemFunctions(doc, problemOf(page))).length;
-          setLists((p) => ({ ...p, table: { ...t, col: Math.max(0, Math.min(count - 1, (t.col ?? 0) + (key.k === "left" ? -1 : 1))) } }));
-        }
+        // The function table has the keys; the spreadsheet under it takes none.
+        const r = fnt.tableKey(page.table, key, tableFnsOf(page));
+        setLists((p) => (p.table ? { ...p, table: r.t } : p));
+        if (r.define) void defineTableFn(page, r.define.label, r.define.text);
+        if (r.menu) showMenu(columnMenu(r.t));
       } else if (page?.kind === "lists") {
         // A formula about to be entered that uses a letter which is both a column (x is column X) and a
         // variable asks which is meant first, as the handheld's Conflict Detected does.
@@ -2043,6 +2205,8 @@ export function CasApp() {
     shownProblem.current = problemOf(saved.doc.pages[saved.doc.active]);
     opening.current = shownProblem.current;
     latestDoc.current = saved.doc;
+    // Its pages wait for its definitions (with the doc, in one render: a Graphs page never samples the old engine).
+    setDefiningDoc(true);
     setDoc(saved.doc);
     setSettings(saved.settings);
     setIsScratch(scratch);
@@ -2050,17 +2214,16 @@ export function CasApp() {
     setDirty(wasDirty);
     current.current = { ...current.current, doc: saved.doc, settings: saved.settings, openPath: path, isScratch: scratch, dirty: wasDirty };
     setView("doc");
-    await e.clearAll();
-    await e.applySettings(saved.settings);
-    await e.restore(saved.definitions);
-    for (const pg of saved.doc.pages)
-      if (pg.kind === "graphs")
-        for (const d of pageDefinitions(pg, saved.settings)) {
-          await e.giac(d);
-          e.remember(d);
-        }
-    setDefined(definedNames(e.saved));
-    await applyPending(shownProblem.current);
+    try {
+      await e.clearAll();
+      await e.applySettings(saved.settings);
+      await e.restore(saved.definitions);
+      await definePages(e, saved.doc.pages, shownProblem.current, saved.settings);
+      setDefined(definedNames(e.saved));
+      await applyPending(shownProblem.current);
+    } finally {
+      setDefiningDoc(false);
+    }
   }, [applyPending, own]);
 
   const remember = useCallback((path: string) => {
@@ -2108,7 +2271,8 @@ export function CasApp() {
       }
       try {
         const imported = importTns(decodeTns(bytes), stem(name));
-        const saved: Saved = { doc: imported.doc, settings: DEFAULT_SETTINGS, definitions: [] };
+        // The document opens with its own Document Settings, as on the handheld.
+        const saved: Saved = { doc: imported.doc, settings: imported.settings, definitions: [] };
         await files.cacheImport(path, saved);
         remember(path);
         await openSaved(saved, path);
@@ -2171,8 +2335,8 @@ export function CasApp() {
       bytes = new TextEncoder().encode(py.source);
     } else {
       const r = exportTns(saved.doc, saved.settings, saved.definitions);
-      if (r.dropped) {
-        toast(`Saved in My Documents. ${name} on the computer wasn't changed: ${droppedMessage(r)?.replace(/; the rest is in the file\.$/, ".")}`);
+      if (r.dropped || leftOut(r)) {
+        toast(`Saved in My Documents. ${name} on the computer wasn't changed: ${droppedMessage(r, { rest: false })}`);
         return;
       }
       bytes = r.bytes;
@@ -2225,8 +2389,8 @@ export function CasApp() {
       return;
     }
     const r = exportTns(saved.doc, saved.settings, saved.definitions);
-    if (r.dropped) {
-      toast(`Saved in My Documents. ${name} on the handheld wasn't changed: ${droppedMessage(r)?.replace(/; the rest is in the file\.$/, ".")}`);
+    if (r.dropped || leftOut(r)) {
+      toast(`Saved in My Documents. ${name} on the handheld wasn't changed: ${droppedMessage(r, { rest: false })}`);
       return;
     }
     if (rec.disk !== "yes") {
@@ -2411,12 +2575,9 @@ export function CasApp() {
   }, [closeDocument, writeNow]);
 
   /** A saved document as .tns bytes; pages that can't be written are added to `dropped` when it's given. */
-  const tnsOf = useCallback((saved: Saved, dropped?: { dropped: number; droppedKinds: string[] }): Uint8Array => {
+  const tnsOf = useCallback((saved: Saved, dropped?: ExportLoss): Uint8Array => {
     const r = exportTns(saved.doc, saved.settings, saved.definitions);
-    if (dropped) {
-      dropped.dropped += r.dropped;
-      for (const k of r.droppedKinds) if (!dropped.droppedKinds.includes(k)) dropped.droppedKinds.push(k);
-    }
+    if (dropped) addLoss(dropped, r);
     return r.bytes;
   }, []);
 
@@ -2425,7 +2586,7 @@ export function CasApp() {
       const rec = await files.getFile(path);
       if (!rec || rec.type !== "file") return;
       const name = files.nameOf(path);
-      const lost = { dropped: 0, droppedKinds: [] as string[] };
+      const lost: ExportLoss = { dropped: 0, droppedKinds: [] };
       const bytes = rec.bytes && !rec.edited ? rec.bytes : rec.doc ? tnsOf(rec.doc, lost) : null;
       if (!bytes) return;
       download(new Blob([bytes as BlobPart]), /\.\w+$/.test(name) ? name : `${name}.tns`);
@@ -2482,7 +2643,11 @@ export function CasApp() {
     [newDoc, openScratchpad, recent, refreshFiles, startNew, openCurrent, leaveOk, pyFirst],
   );
 
-  /** Zoom – Data: a window round every scatter plot's and sequence's points, with a margin, as the handheld fits data. */
+  /**
+   * Zoom – Data: a window round every scatter plot's points, a tenth of their
+   * spread added each side (dataWindow). Sequences aren't data to it, and with
+   * no plot the window grows by 1 each way (checked on a real CX II CAS).
+   */
   const zoomToData = async () => {
     const e = engine.current;
     const g = page?.kind === "graphs" ? page : null;
@@ -2495,24 +2660,24 @@ export function CasApp() {
       const ys = nums(await e.giac(`evalf(${translate(parse(sc.y), settings).giac})`));
       xs.forEach((x, i) => pts.push([x, ys[i]!]));
     }
-    if (g.sequences?.length) {
-      await e.giac(SEQ_TERMS);
-      for (const s of g.sequences) {
-        if (s.hidden) continue;
-        parseTerms(await e.giac(seqTermsCommand(seqName(g.id, s.n), s.depth, s.initValues, s.nmin, s.nmax))).forEach((v, i) => pts.push([s.nmin + i, v]));
-      }
-    }
-    const ok = pts.filter(([x, y]) => Number.isFinite(x) && Number.isFinite(y));
-    if (!ok.length) return setError("Error: No data to zoom to: add a scatter plot or a sequence");
-    const fit = (vs: number[]) => {
-      let [lo, hi] = [Math.min(...vs), Math.max(...vs)];
-      if (hi - lo < 1e-9) [lo, hi] = [lo - 1, hi + 1];
-      const pad = (hi - lo) * 0.1;
-      return [lo - pad, hi + pad] as const;
-    };
-    const [xmin, xmax] = fit(ok.map((p) => p[0]));
-    const [ymin, ymax] = fit(ok.map((p) => p[1]));
-    setGraphs((q) => ({ ...q, window: { xmin, xmax, ymin, ymax, xscl: autoScale(xmin, xmax), yscl: autoScale(ymin, ymax) }, marks: [] }));
+    setGraphs((q) => ({ ...q, window: zoomDataWindow(q.window, pts), marks: [] }));
+  };
+
+  /**
+   * Zoom – Fit: the plotted samples, plus each function's value just past
+   * XMax, where the handheld takes its last sample (fitLastX).
+   */
+  const zoomToFit = async () => {
+    const e = engine.current;
+    const g = page?.kind === "graphs" ? page : null;
+    if (!e || !g) return;
+    const w = g.window;
+    const x = fitLastX(w);
+    const plotted = samples.current;
+    const past: Samples[] = [];
+    for (const s of plotted) past.push({ n: s.n, xs: [x], ys: [await valueAt(e.giac, fnName(g.id, s.n), x)] });
+    const points = fitPoints.current;
+    setGraphs((q) => (q.window !== w ? q : { ...q, window: fitWindow(q.window, [...plotted, ...past], points), marks: [] }));
   };
 
   /** The page's graphs by name (f1, rel1, x1 or r1, u1, s1, d1), for the Actions dialogs. */
@@ -2533,6 +2698,9 @@ export function CasApp() {
    */
   /** The last menu items used on each app's pages, for the context menus' Recent ▸. */
   const recentUsed = useRef<Record<string, RecentItem[]>>({});
+  /** What the pointer is over on a Graphs page (null: it isn't on the page), and what the open ctrl menu is for (graphs/targets.ts). */
+  const graphHover = useRef<GraphTarget | null>(null);
+  const graphCtx = useRef<GraphMenuFor>(PAGE);
   const noteRecent = (p: Page, id: string) => {
     if (/^(geoColour|geoLink|varpick|geoZoom|geoTrace)/.test(id) && !id.startsWith("geoTool:")) return;
     const menu = p.kind === "geometry" ? geometryMenu(p) : p.kind === "graphs" ? graphsMenu({ axes: p.axes, entryLine: p.editing !== null, grid: p.grid, table: p.table, view: p.view }) : [];
@@ -2621,6 +2789,30 @@ export function CasApp() {
     const picked = g.pick !== undefined && fns.includes(`f${g.pick}`) ? g.functions.find((f) => f.n === g.pick)! : g.functions[0];
     const w = g.window;
     const centre = (v: number) => String(Number(v.toPrecision(4)));
+    // The pointer menus' items (menus/graphs-context.ts): they act on what the menu was opened for.
+    if (id.startsWith("gt:")) {
+      const objs = menuObjs(graphCtx.current);
+      const what = id.slice(3);
+      if (what === "pin") setGraphs((q) => togglePins(q, objs.length ? objs : q.pick !== undefined ? [{ kind: "fn", n: q.pick }] : []));
+      else if (what === "hide") setGraphs((q) => objs.reduce(hideObj, q));
+      else if (what === "delete") setGraphs((q) => deleteObjs(q, objs));
+      else if (what === "hideSelection") setGraphs((q) => ({ ...pickedObjs(q).reduce(hideObj, q), picked: undefined }));
+      else if (what === "axesPin") setGraphs((q) => ({ ...q, pinAxes: !q.pinAxes || undefined }));
+      else if (what.startsWith("axesColour:")) setGraphs((q) => ({ ...q, axesColour: what.slice(11) || undefined }));
+      else if (what.startsWith("colour:")) setGraphs((q) => colourObjs(q, objs, what.slice(7)));
+      else {
+        const o = objs[0];
+        if (what === "edit" && o?.kind === "rel") setGraphs((q) => openRelation(q, o.n));
+        else if (what === "edit" && o?.kind === "par") setGraphs((q) => (o.polar ? openPolar(q, settings.angle === "deg", o.n) : openParametric(q, settings.angle === "deg", o.n)));
+        else if (what === "trace" && o && (o.kind === "fn" || o.kind === "rel" || o.kind === "par")) setGraphs((q) => traceOn(q, o));
+        else if (what === "calc" && o?.kind === "text") {
+          // Calculate on a text works it out, as Actions ▸ Calculate does with that expression.
+          const text = g.texts?.[o.i]?.text ?? "";
+          setWizard(openWizard({ kind: "wizard", title: "Calculate", arrows: false, fields: [{ label: "Expression:", value: text, hint: "f1(2)-f2(2)" }], build: "gcalc:{0}" }));
+        }
+      }
+      return true;
+    }
     if (id.startsWith("graphColour:")) {
       const hex = id.slice(12);
       setGraphs((q) => ({ ...q, functions: q.functions.map((f) => (f.n === q.pick ? { ...f, attrs: { ...f.attrs, colour: hex || undefined } } : f)) }));
@@ -2697,11 +2889,12 @@ export function CasApp() {
         return true;
       }
       case "viewGraphing":
-        setGraphs((q) => ({ ...q, view: undefined, axes: true }));
+        // The analytic window is the Graphing view itself, so it's never hidden there.
+        setGraphs((q) => ({ ...q, view: undefined, axes: true, hideAnalytic: undefined }));
         return true;
       case "viewPlane":
-        // Plane Geometry: no axes and no entry line; the analytic window shows as Settings says.
-        setGraphs((q) => ({ ...q, view: "plane", axes: false, grid: "none", editing: null, hideAnalytic: q.gsettings?.analyticInPlane === false }));
+        // Plane Geometry: no axes and no entry line; the analytic window is hidden unless Settings says to show it, as on the handheld (checked on a real CX II CAS).
+        setGraphs((q) => ({ ...q, view: "plane", axes: false, grid: "none", editing: null, hideAnalytic: q.gsettings?.analyticInPlane !== true }));
         return true;
       case "view3d":
         if (PTT?.no3d) {
@@ -2711,7 +2904,8 @@ export function CasApp() {
         setGraphs((q) => ({ ...q, view: "3d", tool: null, editing: null }));
         return true;
       case "viewAnalytic":
-        setGraphs((q) => ({ ...q, hideAnalytic: !q.hideAnalytic }));
+        // Showing the analytic window in Plane Geometry brings its axes and the entry line back with it; hiding it takes the entry line away (checked on a real CX II CAS).
+        setGraphs((q) => (q.hideAnalytic ? { ...openEntry(q, nextFree(q, takenFns)), hideAnalytic: false, axes: true } : { ...q, hideAnalytic: true, editing: null }));
         return true;
       case "viewScale":
         setGraphs((q) => ({ ...q, hideScale: !q.hideScale || undefined }));
@@ -2730,7 +2924,7 @@ export function CasApp() {
             ? g.functions.find((f) => !f.hidden)
             : (g.parametrics ?? []).find((c) => !c.hidden && Boolean(c.polar) === (id === "pathPolar"));
         if (!target) return setError(`Error: No ${id === "pathFn" ? "function" : id === "pathPar" ? "parametric curve" : "polar curve"} to follow`), true;
-        setGraphs((q) => ({ ...q, tool: null, pathPlot: { kind: id === "pathFn" ? "fn" : "par", n: target.n, started: Date.now() } }));
+        setGraphs((q) => ({ ...q, tool: null, pathPlot: { kind: id === "pathFn" ? "fn" : "par", n: target.n, ...("polar" in target && target.polar ? { polar: true } : {}), started: Date.now() } }));
         return true;
       }
       case "pathSetup":
@@ -2849,7 +3043,7 @@ export function CasApp() {
         if (!m) return;
         const n = Number(m[2]);
         return setGraphs((g) =>
-          m[1] === "f" ? openEntry(g, n) : m[1] === "rel" ? openRelation(g, n) : m[1] === "x" ? openParametric(g, settings.angle === "deg", n) : m[1] === "r" ? openPolar(g, settings.angle === "deg", n) : m[1] === "u" ? openSequence(g, n) : m[1] === "d" ? openDE(g, n) : g,
+          m[1] === "f" ? openEntry(g, n) : m[1] === "rel" ? openRelation(g, n) : m[1] === "x" ? openParametric(g, settings.angle === "deg", n) : m[1] === "r" ? openPolar(g, settings.angle === "deg", n) : m[1] === "u" ? openSequence(g, n) : m[1] === "d" ? openDE(g, n) : m[1] === "s" ? openScatter(g, n) : g,
         );
       }
     }
@@ -2895,24 +3089,37 @@ export function CasApp() {
   const graphAction = useCallback(
     (id: string) => {
       if (id.startsWith("conic:")) return void analyzeConic(id.slice(6) as ConicFeature);
+      // 3D Graphing's own (graphs/view3d.ts): g3d: changes the page, g3dw: opens one of its dialogs.
+      if (id === "g3d:edit") return setGraphs((g) => editPicked3d(g));
+      if (id.startsWith("g3d:")) return setGraphs((g) => graph3dView(g, id.slice(4)));
+      if (id.startsWith("g3dw:")) {
+        const w = page?.kind === "graphs" ? graph3dWizard(page, id.slice(5), COLOUR_PALETTE) : null;
+        return void (w && ("error" in w ? setError(w.error) : setWizard(openWizard(w))));
+      }
       if (graphsActions(id)) return;
       if (id === "zoomBox") return setGraphs((g) => startZoomBox(g));
+      if (id === "zoomIn" || id === "zoomOut") return setGraphs((g) => startZoomAt(g, id === "zoomIn" ? 1 / 2 : 2));
       if (id === "traceAll") return setGraphs((g) => startTool(g, "traceAll"));
       if (id === "traceStep") {
         const step = page?.kind === "graphs" ? page.traceStep : undefined;
         return setWizard(
-          openWizard({ kind: "wizard", title: "Trace Step", arrows: false, fields: [{ label: "Trace Step:", value: step === undefined ? "Auto" : String(step), options: ["Auto"], free: true }], build: "tracestep:{0}" }),
+          openWizard({ kind: "wizard", title: "Trace Step", arrows: false, fields: [{ label: "Trace Step:", value: step === undefined ? "Automatic" : String(step), options: ["Automatic"], free: true }], build: "tracestep:{0}" }),
         );
       }
-      if (id === "zoomUser") return setGraphs((g) => ({ ...g, window: g.userWindow ?? STANDARD, marks: [] }));
+      // The window last set in Window Settings or by Zoom – In, Out or Box, its scales Auto (checked on a real CX II CAS).
+      if (id === "zoomUser") return setGraphs((g) => ({ ...g, window: withAutoScales(g.userWindow ?? STANDARD), marks: [] }));
       if (id === "zoomData") return void zoomToData();
+      if (id === "zoomFit") return void zoomToFit();
       if (id.startsWith("zoom")) {
-        setGraphs((g) => ({ ...g, window: zoomed(id, g.window, samples.current, 1.5), marks: [] }));
+        // The page's Graphing Angle, or the document's when it's Auto.
+        const angle = (g: GraphsPage) => ({ Radian: "rad", Degree: "deg", Gradian: "grad" } as const)[g.gsettings?.graphAngle ?? ""] ?? settings.angle ?? "rad";
+        setGraphs((g) => ({ ...g, window: zoomed(id, g.window, samples.current, 1.5, fitPoints.current, angle(g)), marks: [] }));
       } else if (id === "windowSettings" && page?.kind === "graphs") {
         const w = page.window;
-        // Full precision, as the handheld shows: −6.6666666666667.
-        const f = (v: number) => String(Number(v.toPrecision(14)));
-        const scale = (v: number, lo: number, hi: number) => (v === autoScale(lo, hi) ? "Auto" : f(v));
+        // As the handheld shows them: up to 13 decimal places (−6.6666666666667), or the text an end was set as (2*π).
+        const f = windowNumber;
+        // A scale is Auto unless one was typed (Zoom – In and Out keep a typed one).
+        const scale = (v: number, lo: number, hi: number, axis: "x" | "y") => (w.fixed?.[axis] || v !== autoScale(lo, hi, axis) ? f(v) : "Auto");
         const scaleField = (label: string, value: string) => ({ label, value, options: ["Auto"], free: true });
         setWizard(
           openWizard({
@@ -2920,25 +3127,28 @@ export function CasApp() {
             title: "Window Settings",
             arrows: false,
             fields: [
-              { label: "XMin:", value: f(w.xmin) },
-              { label: "XMax:", value: f(w.xmax) },
-              scaleField("XScale:", scale(w.xscl, w.xmin, w.xmax)),
-              { label: "YMin:", value: f(w.ymin) },
-              { label: "YMax:", value: f(w.ymax) },
-              scaleField("YScale:", scale(w.yscl, w.ymin, w.ymax)),
+              { label: "XMin:", value: windowValue(w, "xmin") },
+              { label: "XMax:", value: windowValue(w, "xmax") },
+              scaleField("XScale:", scale(w.xscl, w.xmin, w.xmax, "x")),
+              { label: "YMin:", value: windowValue(w, "ymin") },
+              { label: "YMax:", value: windowValue(w, "ymax") },
+              scaleField("YScale:", scale(w.yscl, w.ymin, w.ymax, "y")),
             ],
             build: "window:{0}:{1}:{2}:{3}:{4}:{5}",
           }),
         );
       } else if (id === "graphTrace" || id.startsWith("analyze")) setGraphs((g) => startTool(g, id));
-      else if (id === "tableSplit") setGraphs((g) => ({ ...g, table: !g.table }));
-      else if (id === "deleteAll") setGraphs((g) => ({ ...g, functions: [], marks: [], tool: null }));
+      // Split-screen Table opens with a column for each function shown; Remove Table forgets it, as on the handheld.
+      else if (id === "tableSplit")
+        setGraphs((g) => (g.table ? { ...g, table: false, tableFocus: false, tableState: undefined } : { ...g, table: true, tableFocus: true, tableState: fnt.openTable(pageTableFns(g).map((f) => f.label), []) }));
+      // In 3D Graphing, Delete all takes the surfaces away.
+      else if (id === "deleteAll") setGraphs((g) => (g.view === "3d" ? { ...g, surfaces: [], psurfaces: [], editing: null } : { ...g, functions: [], marks: [], tool: null }));
       else if (id === "viewDotGrid") setGraphs((g) => ({ ...g, grid: "dot" }));
       else if (id === "viewLinedGrid") setGraphs((g) => ({ ...g, grid: "line" }));
       else if (id === "viewNoGrid") setGraphs((g) => ({ ...g, grid: "none" }));
       else if (id === "viewHideAxes") setGraphs((g) => ({ ...g, axes: !g.axes }));
       else if (id === "viewEntryLine")
-        setGraphs((g) => (g.editing === null ? openEntry(g, nextFree(g, takenFns)) : { ...g, editing: null }));
+        setGraphs((g) => (g.editing !== null ? { ...g, editing: null } : g.view === "3d" ? openSurface(g) : openEntry(g, nextFree(g, takenFns))));
       // In 3D Graphing the entry line takes z(x,y), or xp, yp, zp of (t,u).
       else if (id === "entryFunction") setGraphs((g) => (g.view === "3d" ? openSurface(g) : openEntry(g, nextFree(g, takenFns))));
       else if (id === "entryRelation") setGraphs((g) => openRelation(g));
@@ -2974,6 +3184,7 @@ export function CasApp() {
           );
       }
       else if (id === "entryDiffEq") setGraphs((g) => openDE(g));
+      else if (id === "entryScatter") setGraphs((g) => openScatter(g));
       else if (id === "deSettings" && page?.kind === "graphs") {
         const s = page.deSettings ?? DE_DEFAULTS;
         const f = (v: number) => String(Number(v.toPrecision(14)));
@@ -3021,13 +3232,20 @@ export function CasApp() {
       delete problems[String(now)];
       setDoc({ ...next, problems });
       lastAns.current = undefined;
-      if (e)
+      if (e) {
+        setDefiningDoc(true);
         void (async () => {
-          await e.clearAll();
-          await e.restore(arriving);
-          setDefined(definedNames(arriving));
-          await applyPending(now);
+          try {
+            await e.clearAll();
+            await e.restore(arriving);
+            await definePages(e, next.pages, now, current.current.settings);
+            setDefined(definedNames(e.saved));
+            await applyPending(now);
+          } finally {
+            setDefiningDoc(false);
+          }
         })();
+      }
     },
     [applyPending],
   );
@@ -3204,30 +3422,167 @@ export function CasApp() {
     [settings, densityTop, plotBeside],
   );
 
+  // ---- The function table (table/fn-table.ts): Graphs' Split-screen Table and a Lists page's Table.
+
+  /**
+   * The functions a table on this page can pick from: the problem's Graphs
+   * functions and the one-variable functions defined in Calculator, as the
+   * handheld's picker lists them (checked on a real CX II CAS).
+   */
+  const tableFnsOf = (p: Page): TableFn[] => {
+    const graphs = problemFunctions(latestDoc.current, problemOf(p));
+    const calc = [...definedFunctions(engine.current?.saved ?? [])]
+      .filter(([, f]) => f.params.length === 1)
+      .map(([label, f]): TableFn => ({ name: giacName(label), label, text: f.body }));
+    return fnt.sortFns([...graphs, ...calc]);
+  };
+  /** The cursor's cell as the table's line shows it, for Copy. */
+  const tableLine = useRef("");
+  const onTableLine = useCallback((text: string) => {
+    tableLine.current = text;
+  }, []);
+  /** The active page's table, if it shows one. */
+  const currentTable = (): FnTableState | undefined => {
+    const p = latestDoc.current.pages[latestDoc.current.active];
+    if (p?.kind === "lists") return p.table;
+    if (p?.kind === "graphs" && p.table) return p.tableState ?? fnt.openTable(pageTableFns(p).map((f) => f.label), []);
+    return undefined;
+  };
+  /** Change the active page's table. */
+  const setTable = (fn: (t: FnTableState) => FnTableState) => {
+    if (page?.kind === "graphs") setGraphs((g) => (g.table ? { ...g, tableState: fn(g.tableState ?? fnt.openTable(pageTableFns(g).map((f) => f.label), [])) } : g));
+    else if (page?.kind === "lists") setLists((p) => (p.table ? { ...p, table: fn(p.table) } : p));
+  };
+  /** The table's menu items (Table ▸, Actions ▸ Resize ▸, its ctrl menu and a column's menu). */
+  const tableAction = (id: string) => {
+    const t = currentTable();
+    if (!t || !page) return;
+    const fns = tableFnsOf(page);
+    const col = t.col ?? 0;
+    if (id === "fnTableDelete") {
+      const r = fnt.deleteColumn(t, fns);
+      // The handheld refuses it on the x column.
+      if (r === "invalid") setConfirm({ title: "Selection Error", lines: ["Delete Column works on a function's column."], ok: () => undefined });
+      else setTable(() => r);
+    } else if (id === "fnTableChoose") setTable((x) => fnt.choose(x, fns));
+    else if (id === "fnTableEdit") setTable((x) => fnt.editExpression(x, fns));
+    else if (id === "fnTableResize") setTable(fnt.startResize);
+    else if (id === "fnTableMax") setTable(fnt.maximizeColumn);
+    else if (id === "fnTableMin") {
+      // Its widest text: the definition, or numbers as the table writes them (ten characters at most).
+      const f = fnt.columnFns(t, fns)[col];
+      setTable((x) => fnt.fitColumn(x, col, col === -1 ? 6 : Math.max(10, (f ? `${f.label}(x):=` : "").length, f?.text.length ?? 0)));
+    } else if (id === "fnTableCopy") {
+      clipUsed.current = true;
+      void navigator.clipboard?.writeText(tableLine.current).catch(() => undefined);
+    }
+  };
+  /**
+   * Edit Expression's enter: the function is defined again where it lives (a
+   * Graphs function on its page and in the engine, a Calculator one in the
+   * engine), so the graph, the table and every page using it follow.
+   */
+  const defineTableFn = async (p: Page, label: string, text: string) => {
+    const e = engine.current;
+    if (!e) return;
+    const n = /^f(\d+)$/.exec(label)?.[1];
+    const home = n ? latestDoc.current.pages.find((q) => q.kind === "graphs" && problemOf(q) === problemOf(p) && q.functions.some((f) => f.n === Number(n) && f.text.trim() !== "")) : undefined;
+    try {
+      const def = home ? `${fnName(home.id, Number(n))}(x):=${fnBody(text, settings)}` : `${giacName(label)}(x):=${fnBody(text, settings)}`;
+      const out = await e.giac(def);
+      if (/error/i.test(out)) throw new Error(out);
+      e.remember(def);
+      setDefined(definedNames(e.saved));
+    } catch {
+      return setError("Error: Syntax error");
+    }
+    if (home)
+      updatePage(home.id, (q) =>
+        q.kind === "graphs" ? { ...q, functions: q.functions.map((f) => (f.n === Number(n) ? { ...f, text } : f)), marks: marksAfterEdit(q, Number(n), text), selected: undefined } : q,
+      );
+  };
+
   /** What the Lists menus need beyond the selection: the column's name, the problem's lists, the table's functions. */
   const listsInfo = useCallback(
     (p: ListsPage): ListsMenuInfo => {
       const n = problemOf(p);
       const lists = [...new Set(doc.pages.flatMap((q) => (q.kind === "lists" && problemOf(q) === n ? q.cols.map((c) => c.name).filter((x): x is string => Boolean(x)) : [])))];
-      const fns = problemFunctions(doc, n);
-      const shown = tableColumns(p, fns);
-      const at = shown[p.table?.col ?? 0];
       // Link To: also the problem's list variables that aren't columns.
       const all = [...new Set([...lists, ...listNames()])].sort();
       const col = p.cols[p.sel.col];
       return {
         named: col?.name,
-        empty: !col || (!col.formula && col.cells.every((c) => c === "")),
         lists: all,
-        fns: fns.map((f) => ({ n: f.n, text: f.text })),
-        tableFn: at ? { n: at.n, text: at.text } : undefined,
         editing: p.edit !== null,
+        formulaEdit: sheet.editingFormula(p) !== null,
         picked: p.pick,
+        col: p.sel.col,
+        block: p.block && {
+          top: Math.min(p.sel.row, p.block.row),
+          bottom: Math.max(p.sel.row, p.block.row),
+          left: Math.min(p.sel.col, p.block.col),
+          right: Math.max(p.sel.col, p.block.col),
+        },
+        row: p.sel.row,
+        clip: listsClip.current !== null,
         colMode: p.colModes?.[p.sel.col],
+        colFormula: Boolean(col?.formula),
+        // A cell's Link To: the problem's variables (names ending _ are the engine's own).
+        vars: [...defined].filter((v) => !/_$/.test(v)).sort(),
       };
     },
-    [doc, listNames],
+    [doc, listNames, defined],
   );
+
+  /**
+   * ctrl menu ▸ Math Actions: the command takes the place of the expression it
+   * acts on, not yet run, as the handheld writes it: the entry line (from a
+   * history entry too), or the Notes maths box.
+   */
+  const mathAction = useCallback(
+    (command: string) => {
+      if (page?.kind === "notes") return notesApi.current?.replaceMath(command);
+      setCalc((p) => ({ ...p, edit: mathActionEdit(command), sel: null }));
+    },
+    [page?.kind, setCalc],
+  );
+
+  /**
+   * ctrl menu ▸ Graph on a relation in x and y, as checked on a real CX II
+   * CAS: the Calculator defines it as rel1(x,y) (the first relN not taken),
+   * and a Graphs page beside it, sharing the screen, draws it.
+   */
+  const mathGraph = useCallback(async () => {
+    const e = engine.current;
+    if (!e || !page) return;
+    const h = page.kind === "calculator" && page.sel ? page.history[page.sel.entry] : undefined;
+    const text =
+      page.kind === "calculator" ? (page.sel === null ? rowToLinear(page.edit.row) : ((page.sel.part === "output" ? h?.outputText : h?.inputText) ?? "")) : page.kind === "notes" ? (notesApi.current?.context().math ?? "") : "";
+    let ast: Ast;
+    try {
+      ast = parse(text);
+    } catch {
+      return;
+    }
+    const ops: RelationOp[] = ["=", "<", ">", "≤", "≥", "≠"];
+    if (ast.k !== "bin" || !(ops as string[]).includes(ast.op)) return;
+    const relation = ast;
+    if (page.kind === "calculator") {
+      let n = 1;
+      while (defined.has(`rel${n}`)) n++;
+      await runEvaluate({ ...page, edit: mathActionEdit(`rel${n}(x,y):=${text}`), sel: null }, false);
+    }
+    const g: GraphsPage = { ...(newPage("graphs", problemOf(page)) as GraphsPage), editing: null, relations: [{ n: 1, text, row: astToRow(relation), op: relation.op as RelationOp }] };
+    try {
+      const def = `${relName(g.id, 1)}(x,y):=(${translate(relation.a, settings).giac})-(${translate(relation.b, settings).giac})`;
+      await e.giac(def);
+      e.remember(def);
+      setDefined(definedNames(e.saved));
+    } catch {
+      return setError("Error: Invalid relation");
+    }
+    setDoc((d) => splitWith(d, g));
+  }, [page, defined, runEvaluate, settings]);
 
   const runAction = useCallback(
     (action: MenuAction | undefined) => {
@@ -3235,13 +3590,15 @@ export function CasApp() {
       // Recent ▸ in the context menus: the last items used from the page's menu.
       if (action.kind === "app" && (page?.kind === "geometry" || page?.kind === "graphs")) noteRecent(page, action.id);
       // On a Notes page, the Calculations menu types into the current maths box (or a new one).
-      if (page?.kind === "notes" && (action.kind === "insert" || action.kind === "template"))
-        notesApi.current?.insertMath(action.kind === "insert" ? action.text.replaceAll(CARET, "") : rowToLinear([templateNode(action.template)]));
+      if (page?.kind === "notes" && action.kind === "insert") notesApi.current?.insertMath(action.text.replaceAll(CARET, ""));
+      else if (page?.kind === "notes" && action.kind === "template") notesApi.current?.template(action.template);
       else if (action.kind === "insert") pageKey({ k: "text", text: action.text });
       else if (action.kind === "template") pageKey({ k: "template", id: action.template });
       else if (action.kind === "wizard") setWizard(prepWizard(openWizard(action)));
       else if (action.id.startsWith("pack:")) ext.run(action.id.slice(5));
       else if (action.id.startsWith("recalldef:")) void programWizard(action.id);
+      else if (action.id.startsWith(MATH_ACTION)) mathAction(action.id.slice(MATH_ACTION.length));
+      else if (action.id === "mathGraph") void mathGraph();
       else if (action.id.startsWith("varpick:")) {
         const name = action.id.slice(8);
         const m = page?.kind === "geometry" ? page.mode : null;
@@ -3299,8 +3656,10 @@ export function CasApp() {
         const empty = g < 0 ? -1 : next.groups![g]!.slots.indexOf(null);
         if (empty >= 0) askRegion(g, empty);
       } else if (action.id === "layoutCustom") {
-        if (groupIndex(doc, page?.id ?? -1) < 0) setError("Error: Choose a layout with more than one app first");
-        else setSplitting(true);
+        // On a page with one app the handheld splits it in two, the new half empty, and lets the divider be moved
+        // (checked on a real CX II CAS).
+        if (groupIndex(doc, page?.id ?? -1) < 0) setDoc(selectLayout(doc, 2));
+        setSplitting(true);
       } else if (action.id === "layoutSwap") setDoc(swapApp);
       else if (action.id === "layoutDelete") {
         if (groupIndex(doc, page?.id ?? -1) < 0) setError("Error: This page has only one app");
@@ -3332,7 +3691,7 @@ export function CasApp() {
         setWizard(openWizard({ kind: "wizard", title: "Save As", arrows: false, fields: [{ label: "File Name:", value: isScratch || doc.title === "Untitled" ? "" : doc.title }], build: "saveas:{0}" }));
       }
       else if (action.id === "fileDownload") {
-        const r = exportTns(doc, settings, engine.current?.saved);
+        const r = exportTns(doc, settings, engineDefs());
         download(new Blob([r.bytes as BlobPart]), `${doc.title}.tns`);
         const warn = droppedMessage(r);
         if (warn) toast(warn);
@@ -3342,9 +3701,16 @@ export function CasApp() {
             kind: "wizard",
             title: "Handheld Setup",
             fields: [
-              { label: "Text Size:", value: setup.text, options: [...SETUP_OPTIONS.text] },
+              // The handheld's six, in its order (checked on a real CX II CAS): its power, pointer and
+              // touchpad settings have nothing to set in a browser, so they're greyed at its defaults.
+              { label: "Font Size:", value: setup.text, options: [...SETUP_OPTIONS.text] },
+              { label: "Power Standby:", value: "3 Minutes", options: ["3 Minutes"], disabled: true },
+              { label: "Hibernate:", value: "2 Days", options: ["2 Days"], disabled: true },
+              { label: "Pointer Speed:", value: "Normal", options: ["Normal"], disabled: true },
+              { label: "Auto Dim:", value: "90 Seconds", options: ["90 Seconds"], disabled: true },
+              { label: "Enable tapping to click", value: "No", check: true, disabled: true },
+              // Axiom's own, after the handheld's.
               { label: "Haptics", value: setup.haptics ? "Yes" : "No", check: true },
-              // Axiom's own, after the handheld's two.
               { label: "Keypad Layout:", value: setup.keypad, options: [...SETUP_OPTIONS.keypad] },
               { label: "Show Keypad", value: setup.showKeypad ? "Yes" : "No", check: true },
               { label: "Start Up In:", value: setup.start, options: [...SETUP_OPTIONS.start] },
@@ -3352,7 +3718,7 @@ export function CasApp() {
               { label: "Sounds", value: setup.sounds ? "Yes" : "No", check: true },
               { label: "Keypad Style:", value: setup.keypadStyle, options: [...SETUP_OPTIONS.keypadStyle] },
             ],
-            build: "setup:{0}:{1}:{2}:{3}:{4}:{5}:{6}:{7}",
+            build: "setup:{0}:{6}:{7}:{8}:{9}:{10}:{11}:{12}",
           }),
         );
       else if (action.id === "status") void showStatus();
@@ -3437,7 +3803,7 @@ export function CasApp() {
         } else if (action.id === "browseUpload") uploadInput.current?.click();
         else if (action.id === "browseDownload" && r && !r.folder && r.path !== UNSAVED) void downloadFile(r.path);
         else if (action.id === "browseExportAll") {
-          const lost = { dropped: 0, droppedKinds: [] as string[] };
+          const lost: ExportLoss = { dropped: 0, droppedKinds: [] };
           void files
             .exportAll((rec) => (rec.doc ? tnsOf(rec.doc, lost) : null))
             .then((zip) => {
@@ -3462,7 +3828,7 @@ export function CasApp() {
           void (async () => {
             const rec = await files.getFile(r.path);
             if (!rec) return;
-            const lost = { dropped: 0, droppedKinds: [] as string[] };
+            const lost: ExportLoss = { dropped: 0, droppedKinds: [] };
             const bytes = rec.bytes && !rec.edited ? rec.bytes : rec.doc ? tnsOf(rec.doc, lost) : null;
             if (!bytes) return;
             const name = /\.\w+$/.test(r.name) ? r.name : `${r.name}.${h.info.ext.file || "tns"}`;
@@ -3483,12 +3849,15 @@ export function CasApp() {
           })().catch((err: unknown) => toast.error((err as Error).message));
         } else if (action.id === "browseSortName") setBrowse((b) => ({ ...b, sort: "name" }));
         else if (action.id === "browseSortSize") setBrowse((b) => ({ ...b, sort: "size" }));
+      } else if (action.id.startsWith("fnTable") && (page?.kind === "graphs" || page?.kind === "lists")) {
+        tableAction(action.id);
       } else if (action.id.startsWith("lists") && page?.kind === "lists") {
         const fn = {
           listsInsertCell: sheet.insertCell,
           listsInsertRow: sheet.insertRow,
           listsDeleteRow: sheet.deleteRow,
           listsDeleteCell: sheet.deleteCell,
+          listsDeleteCells: sheet.deleteBlock,
           listsInsertColumn: sheet.insertColumn,
           listsDeleteColumn: sheet.deleteColumn,
           listsClearColumn: sheet.clearColumn,
@@ -3499,15 +3868,15 @@ export function CasApp() {
           const next = fn(page);
           setLists(() => next);
           void recalcLists(next);
-        } else if (/^listsTable(Resize|Max|Min|Auto)$/.test(action.id) && page?.kind === "lists" && page.table) {
-          const shown = tableColumns(page, problemFunctions(doc, problemOf(page)));
-          // A column's widest text: its definition, or a number as the table shows it (fitTableColumn allows ten characters for those).
-          const chars = (i: number) => shown[i]?.text.length ?? 0;
-          if (action.id === "listsTableResize") setLists(sheet.startTableResize);
-          else if (action.id === "listsTableMax") setLists(sheet.maximizeTableColumn);
-          else if (action.id === "listsTableMin") setLists((p) => sheet.fitTableColumn(p, p.table?.col ?? 0, chars(p.table?.col ?? 0)));
-          else setLists((p) => shown.reduce((q, _, i) => sheet.fitTableColumn(q, i, chars(i)), p));
-        } else if (action.id === "listsTable") setLists((p) => ({ ...p, table: p.table ? undefined : { start: 0, step: 1 }, edit: null }));
+        } else if (action.id === "listsTable") {
+          // Switch to Table, and back: the table is kept while the cells show, so it comes back as it was (checked on
+          // a real CX II CAS). A new one starts with only the empty column, its picker dropped down.
+          const fns = tableFnsOf(page);
+          setLists((p) => (p.table ? { ...p, table: undefined, tableKept: p.table, edit: null } : { ...p, table: p.tableKept ?? fnt.openTable([], fns), tableKept: undefined, edit: null }));
+          // The table still opens with nothing to show; the handheld says so.
+          if (!page.table && !fns.length)
+            setConfirm({ title: "Table", lines: ["This problem has no functions to show yet. Define one on a Graphs or Calculator page first."], ok: () => undefined });
+        }
         else if (action.id === "listsRecalc") void recalcLists(page);
         else if (action.id === "listsMove") setLists(sheet.startMove);
         else if (action.id === "listsResize") setLists(sheet.startResize);
@@ -3522,7 +3891,30 @@ export function CasApp() {
           if (!m) delete next.colModes![page.sel.col];
           setLists(() => next);
           void recalcLists(next);
-        } else if (action.id.startsWith("listsLink:")) {
+        } else if (action.id === "listsUnlink") {
+          // Unlink: the column lets go of its list variable and keeps its values as plain data.
+          setLists((p) => sheet.patchColumn(p, { name: undefined }));
+        } else if (action.id.startsWith("listsCellLink:")) {
+          // A cell's Link To: the cell holds the variable, name:=its value now, and follows it from then on.
+          const name = action.id.slice(14);
+          const e = engine.current;
+          if (e)
+            void (async () => {
+              const r = await evaluate(name, e.giac, { settings });
+              if (!r.ok) return setError(r.error);
+              const linked = sheet.linkCell(page, name, r.outputText);
+              if (linked.error) return setError(linked.error);
+              setLists(() => linked.page);
+              void recalcLists(linked.page);
+            })();
+        } else if (action.id === "listsStoreVar") setLists(sheet.startStoreVar);
+        else if (action.id === "listsCellUnlink") {
+          // Unlink on a cell: it keeps its value as plain data, and the variable keeps its value too.
+          const next = sheet.unlinkCell(page);
+          setLists(() => next);
+          void recalcLists(next);
+        } else if (action.id.startsWith("listsCapture:")) setLists((p) => sheet.startCapture(p, action.id.endsWith("1")));
+        else if (action.id.startsWith("listsLink:")) {
           // Link To: the column takes the list's name and its values.
           const name = action.id.slice(10);
           const e = engine.current;
@@ -3559,13 +3951,7 @@ export function CasApp() {
           // Quick Graph: a dot plot of the column beside the spreadsheet, as the handheld splits the page for it.
           const name = page.cols[page.sel.col]?.name;
           if (name) plotBeside(problemOf(page), { x: name, plot: "dot" });
-        } else if (action.id === "listsTableDelete")
-          setLists((p) => {
-            if (!p.table) return p;
-            const shown = tableColumns(p, problemFunctions(latestDoc.current, problemOf(p))).map((f) => f.n);
-            const col = p.table.col ?? 0;
-            return { ...p, table: { ...p.table, fns: shown.filter((_, i) => i !== col), col: Math.max(0, Math.min(col, shown.length - 2)) } };
-          });
+        }
         // Select Row needs a row of values; Select Column works from any row of the column.
         else if (action.id === "listsPickRow") setLists((p) => (p.sel.row >= 2 ? { ...p, edit: null, pick: "row" } : p));
         else if (action.id === "listsPickCol") setLists((p) => ({ ...p, edit: null, pick: "col" }));
@@ -3588,14 +3974,14 @@ export function CasApp() {
         if (id.startsWith("geoTool:")) setGeo((p) => ({ ...p, tool: { name: id.slice(8) as GeoTool, picked: [] }, mode: null, sel: null }));
         else if (id === "geoSelect") setGeo((p) => ({ ...p, tool: null, mode: null }));
         else if (id.startsWith("geoMode:")) {
-          const kind = id.slice(8) as "calculate" | "redefine" | "conditions" | "mathdraw" | "region" | "zoombox";
+          const kind = id.slice(8) as "calculate" | "redefine" | "conditions" | "trace" | "mathdraw" | "region" | "zoombox";
           setGeo((p) => ({ ...p, tool: null, mode: p.mode?.kind === kind && kind === "mathdraw" ? null : { kind }, sel: null, multi: undefined }));
         } else if (SELECTION_ACTION.test(id)) setGeo((p) => selectionAction(p, id));
         else if (id === "geoCondSel") {
           if (page.sel) geoConditions(page.sel);
         } else if (id === "geoSlider") {
           newSlider(page.sliders);
-        } else if (id === "geoSettings") setWizard(geoSettingsWizard(page.gsettings ?? {}, { value: page.grid ? "Lined Grid" : "No Grid", enabled: false }, true, "geosettings:{0}:{1}:{2}:{3}:{4}:{5}:{6}:{7}:{8}:{9}"));
+        } else if (id === "geoSettings") setWizard(geoSettingsWizard(page.gsettings ?? {}, { value: GRID_NAMES[page.gsettings?.grid ?? "none"], enabled: true }, true, "geosettings:{0}:{1}:{2}:{3}:{4}:{5}:{6}:{7}:{8}:{9}"));
         else if (id === "geoPathSetup")
           setWizard(openWizard({ kind: "wizard", title: "Path Setup", arrows: false, fields: [{ label: "Duration (s):", value: String(page.pathSeconds ?? 4) }], build: "geopathsetup:{0}" }));
         else if (id === "geoPinAll") setGeo((p) => ({ ...p, pinAll: !p.pinAll || undefined }));
@@ -3606,25 +3992,35 @@ export function CasApp() {
             ...p,
             objects: p.objects.map((o) => (o.kind !== "measure" && o.kind !== "calc" ? o : o.id === p.sel ? { ...o, store: name } : o.store === name ? { ...o, store: undefined } : o)),
           }));
-        } else if (id === "geoAttach") setGeo((p) => ({ ...p, objects: p.objects.map((o) => (o.id === p.sel && o.kind === "measure" ? { ...o, at: undefined } : o)) }));
+        } else if (id.startsWith("geoTextDelete:")) {
+          const i = Number(id.slice(14));
+          setGeo((p) => ({ ...p, texts: (p.texts ?? []).filter((_, j) => j !== i) }));
+        } else if (id.startsWith("geoTextCalc:")) {
+          // Calculate on a text: that text's expression, then its variables are picked, as Actions ▸ Calculate after picking it.
+          const i = Number(id.slice(12));
+          const expr = page.texts?.[i]?.text;
+          if (expr !== undefined)
+            setGeo((p) => ({ ...p, tool: null, mode: { kind: "calculate", text: i, expr, names: freeNames(expr).filter((n) => !(p.sliders ?? []).some((sl) => sl.name === n)), vars: {} } }));
+        } else if (id === "geoLabelDelete") setGeo((p) => ({ ...p, objects: p.objects.map((o) => (o.id === p.sel ? { ...o, label: undefined, labelAt: undefined } : o)) }));
+        else if (id === "geoAttach") setGeo((p) => ({ ...p, objects: p.objects.map((o) => (o.id === p.sel && o.kind === "measure" ? { ...o, at: undefined } : o)) }));
         else if (id === "geoDetach") {
           const at = page.sel ? shapes().get(page.sel) : undefined;
           if (at?.t === "value") setGeo((p) => ({ ...p, objects: p.objects.map((o) => (o.id === p.sel && o.kind === "measure" ? { ...o, at: at.at } : o)) }));
         } else if (id === "geoWindow") {
-          const v = page.view ?? GEO_VIEW;
+          // The analytic window's range, as Window Settings shows it in Plane Geometry on the handheld (the plane stays put).
+          const w = page.window ?? STANDARD;
           const f = (n: number) => String(Number(n.toPrecision(14)));
-          const h = (v.w * GEO_ASPECT) / 2;
           setWizard(
             openWizard({
               kind: "wizard",
               title: "Window Settings",
               arrows: false,
               fields: [
-                { label: "XMin:", value: f(v.x - v.w / 2) },
-                { label: "XMax:", value: f(v.x + v.w / 2) },
+                { label: "XMin:", value: f(w.xmin) },
+                { label: "XMax:", value: f(w.xmax) },
                 { label: "XScale:", value: "Auto", options: ["Auto"], free: true },
-                { label: "YMin:", value: f(v.y - h) },
-                { label: "YMax:", value: f(v.y + h) },
+                { label: "YMin:", value: f(w.ymin) },
+                { label: "YMax:", value: f(w.ymax) },
                 { label: "YScale:", value: "Auto", options: ["Auto"], free: true },
               ],
               build: "geowindow:{0}:{1}:{2}:{3}:{4}:{5}",
@@ -3634,7 +4030,8 @@ export function CasApp() {
           const z = id.slice(8);
           setGeo((p) => {
             const v = p.view ?? GEO_VIEW;
-            if (z === "quadrant1") return { ...p, view: { x: 10, y: 10 * GEO_ASPECT, w: 20 } };
+            // Quadrant 1: the origin at the bottom left, the zoom kept.
+            if (z === "quadrant1") return { ...p, view: { x: v.w / 2, y: (v.w * GEO_ASPECT) / 2, w: v.w } };
             if (z === "user") return { ...p, view: p.userView };
             if (z === "trig") return { ...p, view: { x: 0, y: 0, w: (17 * Math.PI) / 4 } };
             if (z === "decimal") return { ...p, view: { x: 0, y: 0, w: 31.8 } };
@@ -3657,13 +4054,32 @@ export function CasApp() {
           const next: GraphsPage = { ...g, id: page.id, problem: page.problem, editing: null, geo: { objects: page.objects, tool: null, sel: null }, ...(page.pathSeconds ? { pathSeconds: page.pathSeconds } : {}), ...(page.texts ? { texts: page.texts } : {}), ...(id === "geoView3d" ? { view: "3d" as const } : {}) };
           updatePage(page.id, () => next);
         }
-        else if (id === "geoClear") setGeo((p) => ({ ...p, objects: [], tool: null, sel: null }));
+        else if (id === "geoClear")
+          // Delete all asks first, as the handheld does (checked on a real CX II CAS), and takes the texts with the objects.
+          setConfirm({
+            title: "Delete all",
+            lines: ["Delete everything on this page?"],
+            ok: () => undefined,
+            buttons: [
+              { label: "Yes", run: () => setGeo((p) => ({ ...p, objects: [], texts: undefined, tool: null, mode: null, sel: null, multi: undefined, traced: undefined, pinned: undefined })) },
+              { label: "No", run: () => undefined },
+            ],
+          });
         else if (id === "geoAxes") setGeo((p) => ({ ...p, axes: !p.axes }));
-        else if (id === "geoAnalytic") setGeo((p) => ({ ...p, analytic: !p.analytic }));
+        else if (id === "geoAnalytic") {
+          // An older page with the analytic frame drawn on it: Hide takes it away.
+          if (page.analytic) setGeo((p) => ({ ...p, analytic: undefined }));
+          else {
+            // Showing the analytic window makes the page Graphs in its Plane Geometry view, entry line open, so the
+            // menu is Graphs' from then on, as the handheld's is (checked on a real CX II CAS); the construction stays.
+            const next = withAnalyticWindow(page, newPage("graphs", problemOf(page)) as GraphsPage);
+            updatePage(page.id, () => next);
+          }
+        }
         else if (id === "geoGrid") setGeo((p) => ({ ...p, grid: !p.grid }));
         else if (id === "geoZoomIn") setGeo((p) => zoomedGeo(p, 0.8));
         else if (id === "geoZoomOut") setGeo((p) => zoomedGeo(p, 1.25));
-        else if (id === "geoZoomReset") setGeo((p) => ({ ...p, view: undefined }));
+        else if (id === "geoZoomReset") setGeo((p) => ({ ...p, view: undefined, window: undefined }));
         else if (id === "geoHideShow") geoDialog("hide", page);
         else if (id === "geoAttrs") geoDialog("attrs", page);
         else if (id === "geoText") geoDialog("text", page);
@@ -3681,12 +4097,28 @@ export function CasApp() {
         else if (id.startsWith("dsPlot:")) {
           const plot = id.slice(7) as DataStatsPage["plot"];
           setData((p) => ({ ...p, plot, window: undefined }));
-        } else if (id === "dsConnect") setData((p) => ({ ...p, connect: !p.connect }));
+        } else if (id === "dsConnect")
+          // Connecting a scatter plot's points makes it an XY line plot, and hiding the lines makes it a scatter plot again,
+          // as on the handheld (checked on a real CX II CAS); a one-list plot keeps its own lines switch.
+          setData((p) =>
+            p.plot === "xyline" || (p.connect && p.plot === "scatter")
+              ? { ...p, plot: "scatter", connect: undefined }
+              : p.plot === "scatter"
+                ? { ...p, plot: "xyline", connect: undefined }
+                : { ...p, connect: !p.connect },
+          );
         else if (id === "dsWhiskers") setData((p) => ({ ...p, extendWhiskers: !p.extendWhiskers }));
         else if (id === "dsNormal") setData((p) => ({ ...p, normalPdf: !p.normalPdf }));
         else if (id === "dsResidSquares") setData((p) => ({ ...p, residualSquares: !p.residualSquares }));
         else if (id === "dsResidPlot") setData((p) => ({ ...p, residualPlot: !p.residualPlot }));
+        else if (id.startsWith("dsResidSquares:") || id.startsWith("dsResidPlot:")) {
+          // From the ctrl menu on a line: the residuals are measured from that line, as on the handheld.
+          const [kind, from] = id.split(":") as [string, "regression" | "movable" | "functions"];
+          const key = kind === "dsResidSquares" ? "residualSquares" : "residualPlot";
+          setData((p) => ({ ...p, lastAdded: from, [key]: !p[key] }));
+        }
         else if (id === "dsLabels") setData((p) => ({ ...p, labels: !p.labels }));
+        else if (id === "dsLegend") setData((p) => ({ ...p, hideLegend: !p.hideLegend || undefined }));
         else if (id === "dsHideText") setData((p) => ({ ...p, hideText: !p.hideText || undefined }));
         else if (id === "dsSelectImage") setData((p) => (p.image ? { ...p, imageSel: true, trace: undefined, textSel: undefined } : p));
         else if (id === "dsTrace") {
@@ -3702,14 +4134,19 @@ export function CasApp() {
           const axis = id === "dsForceX" ? "forceX" : "forceY";
           const text = id === "dsForceX" ? dataInfo.current.xText : dataInfo.current.yText;
           setData((p) => ({ ...p, [axis]: p[axis] ? undefined : text ? "num" : "cat", window: undefined, sort: undefined }));
+        } else if (id === "dsForceSumX" || id === "dsForceSumY") {
+          // A summary list forced numeric, as the handheld offers it: its numbers read as numbers already.
+          const axis = id === "dsForceSumX" ? "forceX" : "forceY";
+          setData((p) => ({ ...p, [axis]: p[axis] ? undefined : "num" }));
         } else if (id === "dsRemoveSplit") setData((p) => ({ ...p, split: undefined, window: undefined }));
         else if (id.startsWith("dsSort:")) {
-          // List order is the default, so it's stored as unset.
+          // Alpha order is the default, as the handheld starts (checked on a real CX II CAS), so it's stored as unset.
           const order = id.slice(7) as NonNullable<DataStatsPage["sort"]>;
-          setData((p) => ({ ...p, sort: order === "list" ? undefined : order }));
+          setData((p) => ({ ...p, sort: order === "alpha" ? undefined : order }));
         } else if (id === "dsShade") {
           // Which function (when there's more than one) and the bounds to shade between.
-          const fns = page.functions ?? [];
+          // The plotted functions, then a regression shown on the plot, which can be shaded under as well.
+          const fns = [...(page.functions ?? []), ...(page.regression ? ["Regression"] : []), ...(page.normalPdf && page.plot === "histogram" ? ["Normal PDF"] : [])];
           const s = page.shade;
           const bounds = [
             { label: "Lower Bound:", value: s?.from ?? (shownWin ? fmt(shownWin.xmin) : "") },
@@ -3720,7 +4157,7 @@ export function CasApp() {
               kind: "wizard",
               title: "Shade Under Function",
               arrows: false,
-              fields: fns.length > 1 ? [{ label: "Function:", value: `${(s?.fn ?? 0) + 1}: ${fns[s?.fn ?? 0]}`, options: fns.map((f, i) => `${i + 1}: ${f}`) }, ...bounds] : bounds,
+              fields: fns.length > 1 ? [{ label: "Function:", value: `${(s && s.fn >= 0 ? s.fn : 0) + 1}: ${fns[s && s.fn >= 0 ? s.fn : 0]}`, options: fns.map((f, i) => `${i + 1}: ${f}`) }, ...bounds] : bounds,
               build: fns.length > 1 ? "ds:shade:{0}:{1}:{2}" : "ds:shade:1:{0}:{1}",
             }),
           );
@@ -3733,10 +4170,39 @@ export function CasApp() {
         else if (id.startsWith("dsAxis:")) {
           const axis = id.slice(7);
           const names = listNames();
+          if ((axis === "xws" || axis === "yws") && names.length) {
+            // Add X (or Y) Variable with Summary List: the Summary Plot dialog, the list and its frequencies picked
+            // from the problem's lists, the first two to start with (checked on a real CX II CAS).
+            setWizard(
+              openWizard({
+                kind: "wizard",
+                title: "Summary Plot",
+                arrows: false,
+                fields: [
+                  { label: `${axis === "xws" ? "X" : "Y"} List`, options: names, value: names[0] },
+                  { label: "Summary List", options: names, value: names[1] ?? names[0] },
+                ],
+                build: `ds:sumplot:${axis[0]}:{0}:{1}`,
+              }),
+            );
+          } else
           setMenu({
             items: names.length
               ? names.map((n) =>
-                  menuApp(n, axis === "sum" ? `dsSum:${n}` : axis === "xsum" ? `dsXSum:${n}` : axis === "split" ? `dsSplit:${n}` : `dsVar:${axis}:${n}`),
+                  menuApp(
+                    n,
+                    axis === "sum"
+                      ? `dsSum:${n}`
+                      : axis === "xsum"
+                        ? `dsXSum:${n}`
+                        : axis === "split"
+                          ? `dsSplit:${n}`
+                          : axis === "caption"
+                            ? `dsCaption:${n}`
+                            : axis === "xws" || axis === "yws"
+                              ? `dsVarSum:${axis[0]}:${n}`
+                              : `dsVar:${axis}:${n}`,
+                  ),
                 )
               : [{ label: "No lists in this problem" }],
             state: openMenu(),
@@ -3751,12 +4217,22 @@ export function CasApp() {
           const name = id.slice(7);
           setData((p) => ({ ...p, xSummary: name, x: undefined, regression: undefined, movable: undefined, plot: p.plot === "box" || p.plot === "pie" || p.plot === "bar" ? p.plot : "histogram", window: undefined }));
         } else if (id.startsWith("dsSplit:")) setData((p) => ({ ...p, split: id.slice(8), window: undefined }));
+        else if (id.startsWith("dsCaption:")) setData((p) => ({ ...p, caption: id.slice(10), selected: undefined }));
+        else if (id.startsWith("dsVarSum:")) {
+          // Add X (or Y) Variable with Summary List: the list, then its frequencies, each picked from the problem's lists.
+          const [, axis, name] = id.split(":");
+          setData((p) => ({ ...p, [axis === "x" ? "x" : "y"]: name, selected: undefined, window: undefined }));
+          setMenu({ items: listNames().map((n) => menuApp(n, axis === "x" ? `dsSum:${n}` : `dsXSum:${n}`)), state: openMenu() });
+        }
         else if (id.startsWith("dsVar:")) {
           const [, axis, name] = id.split(":");
           setData((p) => {
             const next = { ...p, [axis === "x" ? "x" : "y"]: name, ...(axis === "y" ? { ySummary: undefined } : { xSummary: undefined }), window: undefined };
-            // Two lists make a scatter plot, one a dot plot, as on the handheld.
-            if (next.x && next.y && ONE_VAR.includes(next.plot)) next.plot = "scatter";
+            // Two lists make a scatter plot, one a dot plot, as on the handheld. Numbers against a categorical list
+            // are one list split by the other, so the plot stays as it was: a histogram stays a histogram, split
+            // (checked on a real CX II CAS).
+            const text = name ? listHoldsText(name) || (axis === "y" ? dataInfo.current.xText : dataInfo.current.yText) : false;
+            if (next.x && next.y && ONE_VAR.includes(next.plot) && !text) next.plot = "scatter";
             if (!next.y && !ONE_VAR.includes(next.plot)) next.plot = "dot";
             return next;
           });
@@ -3765,7 +4241,17 @@ export function CasApp() {
         else if (id === "dsRemoveY")
           setData((p) => ({ ...p, y: undefined, ySummary: undefined, forceY: undefined, plot: ONE_VAR.includes(p.plot) ? p.plot : "dot", regression: undefined, movable: undefined, window: undefined }));
         else if (id === "dsClearAll") setData((p) => ({ kind: "datastats", id: p.id, problem: p.problem, plot: "dot" }));
-        else if (id === "dsRemoveAnalysis")
+        else if (id.startsWith("dsRemove:")) {
+          // Remove takes away the one thing it names; the residuals go too once nothing is left to measure them from.
+          // dsRemove:functions:1 (the ctrl menu on one of them) takes only that one away.
+          const [what, nth] = id.slice(9).split(":") as ["regression" | "movable" | "functions" | "values", string | undefined];
+          setData((p) => {
+            const list = what === "functions" || what === "values" ? p[what] : undefined;
+            const left = nth !== undefined && list ? list.filter((_, j) => j !== Number(nth)) : undefined;
+            const q = { ...p, [what]: left?.length ? left : undefined, lastAdded: undefined };
+            return q.regression || q.movable || q.functions?.length ? q : { ...q, residualSquares: undefined, residualPlot: undefined };
+          });
+        } else if (id === "dsRemoveAnalysis")
           setData((p) => ({
             ...p,
             regression: undefined,
@@ -3779,32 +4265,46 @@ export function CasApp() {
           }));
         else if (id.startsWith("dsReg:")) {
           const kind = id.slice(6);
-          setData((p) => ({ ...p, regression: p.regression === kind ? undefined : kind }));
+          setData((p) => ({ ...p, regression: p.regression === kind ? undefined : kind, lastAdded: p.regression === kind ? p.lastAdded : "regression" }));
         } else if (id === "dsMovable")
           setData((p) => {
             const w = shownWin ?? { xmin: -10, xmax: 10, ymin: -10, ymax: 10, xscl: 1, yscl: 1 };
             // One list: a vertical line at the middle of the window, showing its x, as the handheld adds it.
-            if (!p.y && !p.ySummary) return { ...p, movable: { m: 0, b: 0, vx: Number(((w.xmin + w.xmax) / 2).toPrecision(6)) } };
-            // A line through the middle of the window, at half its diagonal's slope.
-            const m = ((w.ymax - w.ymin) / (w.xmax - w.xmin)) * 0.5;
-            return { ...p, movable: { m, b: (w.ymin + w.ymax) / 2 - (m * (w.xmin + w.xmax)) / 2 } };
+            if (!p.y && !p.ySummary) return { ...p, movable: { m: 0, b: 0, vx: Number(((w.xmin + w.xmax) / 2).toPrecision(6)) }, lastAdded: "movable" };
+            // A line through the middle of the window, at 1.25 times its diagonal's slope, as the handheld adds it
+            // (checked on a real CX II CAS: −0.1…13.1 × 1.8…16.2 gives m1(x):=1.36364·x+0.136364).
+            const m = ((w.ymax - w.ymin) / (w.xmax - w.xmin)) * 1.25;
+            return { ...p, movable: { m, b: (w.ymin + w.ymax) / 2 - (m * (w.xmin + w.xmax)) / 2 }, lastAdded: "movable" };
           });
         else if (id === "dsLock") setData((p) => (p.movable ? { ...p, movable: { ...p.movable, lock: !p.movable.lock, ...(!p.movable.lock ? { b: 0 } : {}) } } : p));
-        else if (id === "dsWindow" && shownWin)
+        else if (id === "dsWindow" && shownWin) {
+          // Only the ends that mean something for the plot, as the handheld asks (checked on a real CX II CAS): a dot or
+          // box plot (split or not) just its list's axis, a histogram that and the top of its bars, two lists all four.
+          const info = dataInfo.current;
+          const plot = effectivePlot(logicalPage(page, info), info.categorical);
+          const across = info.main === "y";
+          type End = "xmin" | "xmax" | "ymin" | "ymax";
+          const along: End[] = across ? ["ymin", "ymax"] : ["xmin", "xmax"];
+          const keys: End[] =
+            plot === "scatter" || plot === "xyline" || plot === "normprob"
+              ? ["xmin", "xmax", "ymin", "ymax"]
+              : plot === "histogram"
+                ? // X's fields before Y's, as the handheld lists them: a histogram up the y-axis asks XMax first.
+                  across
+                  ? ["xmax", ...along]
+                  : [...along, "ymax"]
+                : along;
+          const LABEL: Record<End, string> = { xmin: "XMin:", xmax: "XMax:", ymin: "YMin:", ymax: "YMax:" };
           setWizard(
             openWizard({
               kind: "wizard",
               title: "Window Settings",
               arrows: false,
-              fields: [
-                { label: "XMin:", value: fmt(shownWin.xmin) },
-                { label: "XMax:", value: fmt(shownWin.xmax) },
-                { label: "YMin:", value: fmt(shownWin.ymin) },
-                { label: "YMax:", value: fmt(shownWin.ymax) },
-              ],
-              build: "ds:window:{0}:{1}:{2}:{3}",
+              fields: keys.map((k) => ({ label: LABEL[k], value: windowNumber(shownWin[k]) })),
+              build: `ds:window:${keys.map((k, i) => `${k}={${i}}`).join(":")}`,
             }),
           );
+        }
         else if (id === "dsZoomData") setData((p) => ({ ...p, window: undefined }));
         else if ((id === "dsZoomIn" || id === "dsZoomOut") && shownWin) {
           const k = id === "dsZoomIn" ? 0.5 : 2;
@@ -3829,17 +4329,7 @@ export function CasApp() {
         const a = notesApi.current?.attrs();
         if (!a) setError("Error: Put the cursor in a maths box first");
         else
-          setWizard(
-            openWizard({
-              kind: "wizard",
-              title: "Math Box Attributes",
-              fields: [
-                { label: "Input:", value: a.hideIn ? "Hide" : "Show", options: ["Show", "Hide"] },
-                { label: "Output:", value: a.hideOut ? "Hide" : "Show", options: ["Show", "Hide"] },
-              ],
-              build: "notesattrs:{0}:{1}",
-            }),
-          );
+          setWizard(openWizard(mathBoxAttributes(a)));
       } else if (action.id === "notes:hideAnswer" && page?.kind === "notes") update("notes", (p) => ({ ...p, hideAnswer: !p.hideAnswer }));
       else if (action.id === "notesSlider" && page?.kind === "notes") {
         // Insert ▸ Slider: Slider Settings for a new variable (v1, v2 …), as Graphs and Geometry do.
@@ -3930,7 +4420,8 @@ export function CasApp() {
             fields: [
               { label: "Name:", value: "" },
               { label: "Type:", value: "Program", options: ["Program", "Function"] },
-              { label: "Library Access:", value: "None", options: ["None", "LibPriv", "LibPub"] },
+              // Worded as the handheld's list words LibPub (checked on a real CX II CAS); the code stays LibPub.
+              { label: "Library Access:", value: "None", options: ["None", "LibPriv", "LibPub (Show in Catalog)"], codes: ["None", "LibPriv", "LibPub"] },
             ],
             build: "prgmnew:{0}:{1}:{2}",
           }),
@@ -3988,7 +4479,7 @@ export function CasApp() {
           });
       } else graphAction(action.id);
     },
-    [prepWizard, addPage, graphAction, pageKey, setCalc, settings, doc, setup, rows, browse, page, newDoc, writeNow, refreshFiles, showStatus, openFile, downloadFile, tnsOf, setLists, recalcLists, runPython, updatePage, startNew, closeDocument, saveDocument, isScratch, refreshLibraries, backupAll], // eslint-disable-line react-hooks/exhaustive-deps
+    [prepWizard, addPage, graphAction, pageKey, setCalc, mathAction, mathGraph, settings, doc, setup, rows, browse, page, newDoc, writeNow, refreshFiles, showStatus, openFile, downloadFile, tnsOf, setLists, recalcLists, runPython, updatePage, startNew, closeDocument, saveDocument, isScratch, refreshLibraries, backupAll], // eslint-disable-line react-hooks/exhaustive-deps
   );
 
   function askDelete(target: string | string[]) {
@@ -4038,6 +4529,7 @@ export function CasApp() {
   const saveFolder = useRef(files.ROOT);
   const wizardDone = useCallback(
     (built: string) => {
+      if (built.startsWith(MATH_ACTION)) return mathAction(built.slice(MATH_ACTION.length));
       const field = (prefix: string) => built.slice(prefix.length).trim();
       const badName = (n: string) => !n || /[/\\:*?"<>|]/.test(n);
       if (/^(prgmnew|prgmopen|prgmview|recalldef|libimport|libshortcut):/.test(built)) {
@@ -4049,14 +4541,25 @@ export function CasApp() {
         setDoc((d) => renameProblem(d, n, built.slice(14)));
         return;
       }
+      if (/^g3d\w+:/.test(built)) {
+        // 3D Graphing's dialogs (graphs/view3d.ts); a value it can't take leaves the page as it was.
+        const toGiac = (text: string) => translate(parse(text), settings).giac;
+        const r = page?.kind === "graphs" ? graph3dDone(page, built, COLOUR_PALETTE, windowInput, toGiac) : null;
+        if (r && "error" in r) return setError(r.error);
+        setGraphs((g) => {
+          const next = graph3dDone(g, built, COLOUR_PALETTE, windowInput, toGiac);
+          return "error" in next ? g : next;
+        });
+        return;
+      }
       if (/^(gridtype|hideshow|attrs|condition|gtext|coords|gcalc|redefine|pathsetup|gsettings):/.test(built)) {
         void graphsWizard(built);
         return;
       }
       if (built.startsWith("tracestep:")) {
         const v = built.slice(10).trim();
-        const step = v === "Auto" || !v ? undefined : Number(v);
-        if (step !== undefined && !(step > 0)) return setError("Error: The step is a positive number, or Auto");
+        const step = v === "Automatic" || v === "Auto" || !v ? undefined : Number(v);
+        if (step !== undefined && !(step > 0)) return setError("Error: The step is a positive number, or Automatic");
         setGraphs((g) => ({ ...g, traceStep: step }));
         return;
       }
@@ -4159,15 +4662,16 @@ export function CasApp() {
       }
       if (built.startsWith("geosettings:")) {
         const v = built.slice(12).split(":");
-        setGeo((p) => ({ ...p, gsettings: { ...p.gsettings, ...geoSettingsFrom(v) } }));
+        // Grid is kept for the analytic window: Plane Geometry itself shows none, as on the handheld.
+        const grid = v[3]?.trim() === "Dot Grid" ? "dot" : v[3]?.trim() === "Lined Grid" ? "line" : undefined;
+        setGeo((p) => ({ ...p, gsettings: { ...p.gsettings, ...geoSettingsFrom(v), grid } }));
         return;
       }
       if (built.startsWith("geowindow:")) {
         const [xmin, xmax, , ymin, ymax] = built.slice(10).split(":").map((v) => Number(v.trim().replace(/−/g, "-")));
         if (![xmin, xmax, ymin, ymax].every(Number.isFinite) || !(xmax! > xmin!) || !(ymax! > ymin!)) return setError("Error: Invalid window settings");
-        // The plane stays square: the width is kept, and the middle of the heights.
-        const view = { x: (xmin! + xmax!) / 2, y: (ymin! + ymax!) / 2, w: xmax! - xmin! };
-        setGeo((p) => ({ ...p, view, userView: view }));
+        // The analytic window's range; the plane isn't moved, as on the handheld.
+        setGeo((p) => ({ ...p, window: { ...(p.window ?? STANDARD), xmin: xmin!, xmax: xmax!, ymin: ymin!, ymax: ymax! } }));
         return;
       }
       if (built.startsWith("geostore:")) {
@@ -4246,7 +4750,7 @@ export function CasApp() {
         if (badName(name)) return setError("Error: Invalid file name");
         void (async () => {
           const path = files.join(folder, await files.freeName(folder, `${name}.tns`));
-          const s: Saved = { doc: { ...current.current.doc, title: stem(files.nameOf(path)) }, settings: current.current.settings, definitions: engine.current?.saved ?? [] };
+          const s: Saved = { doc: { ...current.current.doc, title: stem(files.nameOf(path)) }, settings: current.current.settings, definitions: engineDefs() };
           try {
             await files.put({ path, type: "file", doc: s, size: files.sizeOf(s), modified: Date.now() });
           } catch (err) {
@@ -4348,7 +4852,20 @@ export function CasApp() {
       }
       if (built.startsWith("ds:") && page?.kind === "datastats") {
         const [, what, ...args] = built.split(":");
-        if (what === "bins") {
+        if (what === "sumplot") {
+          // Summary Plot: the list on its axis and the summary list in the other's place, as dsVarSum then dsSum do.
+          const [axis, list, sum] = args.map((a) => a.trim());
+          if (list && sum)
+            setData((p) => ({
+              ...p,
+              ...(axis === "x" ? { x: list, ySummary: sum, y: undefined } : { y: list, xSummary: sum, x: undefined }),
+              selected: undefined,
+              regression: undefined,
+              movable: undefined,
+              plot: p.plot === "box" || p.plot === "pie" || p.plot === "bar" ? p.plot : "histogram",
+              window: undefined,
+            }));
+        } else if (what === "bins") {
           const [width, start] = args.map((a) => (a?.trim() ? Number(a) : NaN));
           if (!args[0]?.trim()) setData((p) => ({ ...p, bins: undefined, binEdges: undefined, window: undefined }));
           else if (!(width! > 0)) setError("Error: The bin width must be more than 0");
@@ -4366,18 +4883,33 @@ export function CasApp() {
               // New texts go down the left, under the last one (clear of a selection's readout).
               return { ...p, texts: [...texts, { text, x: 0.04, y: Math.min(0.85, 0.14 + texts.length * 0.08) }] };
             });
-        } else if (what === "fn" && args.join(":").trim()) setData((p) => ({ ...p, functions: [...(p.functions ?? []), args.join(":").trim()] }));
-        else if (what === "value" && args.join(":").trim()) setData((p) => ({ ...p, values: [...(p.values ?? []), args.join(":").trim()] }));
+        } else if (what === "fn" && args.join(":").trim()) setData((p) => ({ ...p, functions: [...(p.functions ?? []), args.join(":").trim()], lastAdded: "functions" }));
+        else if (what === "value" && args.join(":").trim()) setData((p) => ({ ...p, values: [...(p.values ?? []), args.join(":").trim()], lastAdded: "values" }));
         else if (what === "window") {
-          const [xmin, xmax, ymin, ymax] = args.map(Number);
+          // Each field as key=value; the ends the dialog didn't ask about stay as they're shown.
+          const shown = dataWindow.current;
+          const set: Partial<Record<string, number>> = {};
+          for (const a of args) {
+            const [k, v] = a.split("=");
+            if (k) set[k] = windowInput(v ?? "");
+          }
+          const [xmin, xmax, ymin, ymax] = (["xmin", "xmax", "ymin", "ymax"] as const).map((k) => set[k] ?? shown?.[k] ?? NaN);
           if (![xmin, xmax, ymin, ymax].every(Number.isFinite) || xmin! >= xmax! || ymin! >= ymax!) setError("Error: Invalid window settings");
           else setData((p) => ({ ...p, window: { xmin: xmin!, xmax: xmax!, ymin: ymin!, ymax: ymax!, xscl: 1, yscl: 1 } }));
         } else if (what === "settings") setData((p) => ({ ...p, digits: args[0], diagnostics: args[1] === "Yes" }));
         else if (what === "shade") {
-          const fn = parseInt(args[0] ?? "1", 10) - 1;
+          const picked = parseInt(args[0] ?? "1", 10) - 1;
           const [from, to] = [args[1]?.trim(), args[2]?.trim()];
           if (!from || !to) setError("Error: Enter both bounds");
-          else setData((p) => (p.functions?.[fn] ? { ...p, shade: { fn, from, to } } : p));
+          else
+            setData((p) => {
+              // Past the functions is the regression (stored as -1, so it follows the regression shown).
+              const nf = p.functions?.length ?? 0;
+              const reg = p.regression ? 1 : 0;
+              // Past the regression is a shown normal curve (stored as -2).
+              const fn = p.functions?.[picked] ? picked : p.regression && picked === nf ? -1 : p.normalPdf && picked === nf + reg ? -2 : NaN;
+              return Number.isNaN(fn) ? p : { ...p, shade: { fn, from, to } };
+            });
         }
         return;
       }
@@ -4449,10 +4981,14 @@ export function CasApp() {
         listsEffect(next, effect);
         return;
       }
-      if (built.startsWith("lists:tableset:") && page?.kind === "lists") {
-        const [start, step] = built.slice("lists:tableset:".length).split(":").map((v) => Number(v.replace(/−/g, "-")));
-        if (!Number.isFinite(start) || !(step! > 0)) setError("Error: Invalid table settings");
-        else setLists((p) => ({ ...p, table: { start: start!, step: step! } }));
+      if (built.startsWith("fntable:set:") && (page?.kind === "lists" || page?.kind === "graphs")) {
+        // Edit Table Settings' OK, on either kind of function table.
+        const [start = "", step = "", indep = "Auto", dep = "Auto"] = built.slice("fntable:set:".length).split(":");
+        const n = (v: string) => (v.trim() === "" ? NaN : Number(v.trim().replace(/[−–]/g, "-")));
+        const cur = currentTable();
+        const next = cur && fnt.applySettings(cur, n(start), n(step), indep, dep, tableFnsOf(page));
+        if (!next) setError("Error: Invalid input");
+        else setTable(() => next);
         return;
       }
       if (built.startsWith("lists:summary:") && page?.kind === "lists") {
@@ -4471,39 +5007,6 @@ export function CasApp() {
         } else setDoc((d) => splitWith(d, plot));
         return;
       }
-      if (built.startsWith("lists:tablechoose:") && page?.kind === "lists") {
-        // Choose…: the selected table column shows this function instead (a new column when there's none).
-        const n = Number(built.slice("lists:tablechoose:".length).replace(/^f/, ""));
-        setLists((p) => {
-          if (!p.table) return p;
-          const shown = tableColumns(p, problemFunctions(latestDoc.current, problemOf(p))).map((f) => f.n);
-          const col = p.table.col ?? 0;
-          const fns = shown.length ? shown.map((v, i) => (i === col ? n : v)) : [n];
-          return { ...p, table: { ...p.table, fns } };
-        });
-        return;
-      }
-      if (built.startsWith("lists:tableedit:") && page?.kind === "lists") {
-        // Edit Expression: the function's definition changed where it lives, on its Graphs page, and in the engine.
-        const [, , nText = "", ...text] = built.split(":");
-        const n = Number(nText);
-        const expr = text.join(":").trim();
-        const home = latestDoc.current.pages.find((q) => q.kind === "graphs" && problemOf(q) === problemOf(page) && q.functions.some((f) => f.n === n));
-        if (!home || home.kind !== "graphs" || !expr) return;
-        void (async () => {
-          try {
-            const def = `${fnName(home.id, n)}(x):=${fnBody(expr, settings)}`;
-            await engine.current?.giac(def);
-            engine.current?.remember(def);
-          } catch {
-            return setError("Error: Syntax error");
-          }
-          updatePage(home.id, (q) =>
-            q.kind === "graphs" ? { ...q, functions: q.functions.map((f) => (f.n === n ? { ...f, text: expr } : f)), marks: marksAfterEdit(q, n, expr), selected: undefined } : q,
-          );
-        })();
-        return;
-      }
       if (built.startsWith("lists:goto:") && page?.kind === "lists") {
         // A cell reference such as B5 (or b5): its column letter and row number.
         const m = /^\s*([a-z])\s*(\d+)\s*$/i.exec(built.slice("lists:goto:".length));
@@ -4511,17 +5014,10 @@ export function CasApp() {
         setLists((p) => ({ ...p, edit: null, sel: { row: Number(m[2]) + 1, col: m[1]!.toUpperCase().charCodeAt(0) - 65 } }));
         return;
       }
-      if (built.startsWith("lists:name:") && page?.kind === "lists") {
-        // Store Var on a column's name: the column becomes that list.
-        const name = built.slice(11).trim();
-        if (!/^[a-zA-Z]\w*$/.test(name)) return setError("Error: Invalid name");
-        const next = sheet.patchColumn(page, { name });
-        setLists(() => next);
-        void recalcLists(next);
-        return;
-      }
       if (built.startsWith("lists:sort:") && page?.kind === "lists") {
-        const next = sheet.sortColumn(page, built.endsWith("Descending"));
+        // Sort By names a column of the range by its letter; a block's rows move together.
+        const by = (built.split(":")[2] ?? "").trim().toLowerCase().charCodeAt(0) - 97;
+        const next = page.block ? sheet.sortBlock(page, by, built.endsWith("Descending")) : sheet.sortColumn(page, built.endsWith("Descending"));
         setLists(() => next);
         void recalcLists(next);
         return;
@@ -4529,11 +5025,10 @@ export function CasApp() {
       if (built.startsWith("lists:") && page?.kind === "lists") {
         const parts = built.split(":");
         if (parts[1] === "seq") {
-          const [, , formula, first, max] = parts;
-          const lo = Number(first) || 1;
-          const count = Math.max(1, Math.min(2500, Number(max) || 10));
-          if (!formula?.trim()) return setError("Error: Enter a formula");
-          const next = sheet.setColumnFormula(page, `=seq(${formula},n,${lo},${lo + count - 1})`);
+          // Generate Sequence writes seqGen(u(n), n, u, {n0, nMax}, {initial terms}, nStep[, ceiling]) into the column's formula, as the handheld does.
+          const [, , formula, first = "", n0 = "", nMax = "", step = "", ceiling = ""] = parts.map((x) => x.trim());
+          if (!formula) return setError("Error: Enter a formula");
+          const next = sheet.setColumnFormula(page, `=seqGen(${formula},n,u,{${n0 || "1"},${nMax || "255"}},{${first}},${step || "1"}${ceiling ? `,${ceiling}` : ""})`);
           setLists(() => next);
           void recalcLists(next);
           return;
@@ -4620,23 +5115,42 @@ export function CasApp() {
       }
       if (built.startsWith("window:")) {
         const parts = built.slice(7).split(":");
-        const [xmin, xmax, , ymin, ymax] = parts.map(Number);
-        const scl = (s: string | undefined, lo: number, hi: number) =>
-          s?.trim() === "Auto" ? autoScale(lo, hi) : Number(s);
-        const xscl = scl(parts[2], xmin!, xmax!);
-        const yscl = scl(parts[5], ymin!, ymax!);
+        // Each end may be arithmetic on π (2*π), as the handheld takes; kept as typed when it isn't a plain number.
+        const [xmin, xmax, , ymin, ymax] = parts.map(windowInput);
+        const scl = (s: string | undefined, lo: number, hi: number, axis: "x" | "y") =>
+          s?.trim() === "Auto" ? autoScale(lo, hi, axis) : windowInput(s ?? "");
+        const xscl = scl(parts[2], xmin!, xmax!, "x");
+        const yscl = scl(parts[5], ymin!, ymax!, "y");
         const ok = [xmin, xmax, xscl, ymin, ymax, yscl].every((v) => Number.isFinite(v));
         if (!ok || xmin! >= xmax! || ymin! >= ymax!) {
-          setError("Error: Invalid window settings");
+          // The handheld's words for it (checked on a real CX II CAS).
+          setError("Error: Invalid value(s)");
           return;
         }
-        const window = { xmin: xmin!, xmax: xmax!, xscl: xscl!, ymin: ymin!, ymax: ymax!, yscl: yscl! };
+        const keys = ["xmin", "xmax", "", "ymin", "ymax"] as const;
+        const text: NonNullable<GraphWindow["text"]> = {};
+        keys.forEach((k, i) => {
+          const typed = parts[i]?.trim() ?? "";
+          if (k && !/^[-−]?(\d+\.?\d*|\.\d+)(E[-+]?\d+)?$/i.test(typed)) text[k] = { s: windowText(typed), v: [xmin, xmax, 0, ymin, ymax][i]! };
+        });
+        const fixed = { x: parts[2]?.trim() !== "Auto", y: parts[5]?.trim() !== "Auto" };
+        const window: GraphWindow = {
+          xmin: xmin!,
+          xmax: xmax!,
+          xscl: xscl!,
+          ymin: ymin!,
+          ymax: ymax!,
+          yscl: yscl!,
+          ...(Object.keys(text).length ? { text } : {}),
+          ...(fixed.x || fixed.y ? { fixed } : {}),
+        };
         setGraphs((g) => ({ ...g, window, userWindow: window }));
         return;
       }
       if (built.startsWith("notesattrs:")) {
-        const [, input, output] = built.split(":");
-        notesApi.current?.setAttrs({ hideIn: input === "Hide", hideOut: output === "Hide" });
+        const { noCalc, ...shown } = readMathBoxAttributes(built);
+        notesApi.current?.setAttrs(shown);
+        if (noCalc) notesApi.current?.action("notes:active:off");
         return;
       }
       if (page?.kind === "notes") {
@@ -4652,7 +5166,7 @@ export function CasApp() {
       setCalc((p) => ({ ...p, edit: wizardInsert(p.edit, built), sel: null }));
       setGraphs((g) => (g.editing !== null ? { ...g, edit: wizardInsert(g.edit, built) } : g));
     },
-    [setCalc, setGraphs, assign, rows, browse, page, refreshFiles, remember, setLists, recalcLists, listsEffect, programWizard, notesEvaluate, drawDistribution, drawPValue, settings, updatePage],
+    [setCalc, mathAction, setGraphs, assign, rows, browse, page, refreshFiles, remember, setLists, recalcLists, listsEffect, programWizard, notesEvaluate, drawDistribution, drawPValue, settings, updatePage],
   );
 
   // The catalog's answer to a key or a click: keep it open, or close it and insert.
@@ -4672,15 +5186,14 @@ export function CasApp() {
   /** What the menu key opens on this page; the command palette lists it too. */
   const handheldMenu = useCallback((): Menu => {
     if (page?.kind === "lists") {
-      // An unnamed column is a[] (column A), as the handheld writes it in the dialogs.
-      const name = (i: number) => page.cols[i]?.name ?? `${sheet.letter(i).toLowerCase()}[]`;
+      // The dialogs name the selected column by its letter, a[] for column A, even when it has a
+      // name; a Y List starts empty even beside a column of data (checked on a real CX II CAS).
+      const name = (i: number) => `${sheet.letter(i).toLowerCase()}[]`;
       // A command Data pastes starts a cell with =; the formula row and an open edit need none.
       const prefix = page.edit || page.sel.row < 2 ? "" : "=";
-      // y starts on the next column only when it holds data, and results go in the column after the selected one, as on the handheld.
-      const next = page.cols[page.sel.col + 1];
-      const y = next && (next.formula || next.cells.some((c) => c !== "")) ? name(page.sel.col + 1) : "";
-      const result = page.sel.col + 1 < sheet.COLS ? `${sheet.letter(page.sel.col + 1).toLowerCase()}[]` : "";
-      return listsMenu(name(page.sel.col), y, page.table, prefix, result, listsInfo(page));
+      // Results go in the column after the selected one, as on the handheld.
+      const result = page.sel.col + 1 < sheet.COLS ? name(page.sel.col + 1) : "";
+      return listsMenu(name(page.sel.col), "", page.table, prefix, result, listsInfo(page));
     }
     if (page?.kind === "datastats") {
       return dataMenu(page, dataInfo.current, !page.x && !page.y && listNames().length === 0);
@@ -4689,7 +5202,7 @@ export function CasApp() {
       return geometryMenu(page);
     }
     if (page?.kind === "notes") {
-      return notesMenu(page, notesApi.current?.context().inBox ?? true);
+      return notesMenu(page, notesApi.current?.context() ?? true);
     }
     if (page?.kind === "python" || page?.kind === "pyshell") {
       return page.kind === "python" ? PYTHON_MENU : SHELL_MENU;
@@ -4698,7 +5211,7 @@ export function CasApp() {
       return programMenu({ readOnly: Boolean(page.readOnly), back: prgBack.current !== null });
     }
     return page?.kind === "graphs"
-      ? graphsMenu({ axes: page.axes, entryLine: page.editing !== null, grid: page.grid, table: page.table, hideAnalytic: page.hideAnalytic, hideEndValues: page.hideEndValues, hideGuides: page.hideGuides, view: page.view, hideScale: page.hideScale, functions: page.functions.some((f) => f.text.trim() !== ""), traced: Boolean(page.geoTrace) })
+      ? graphsMenu({ axes: page.axes, entryLine: page.editing !== null, grid: page.grid, table: page.table, hideAnalytic: page.hideAnalytic, hideEndValues: page.hideEndValues, hideGuides: page.hideGuides, view: page.view, hideScale: page.hideScale, functions: page.functions.some((f) => f.text.trim() !== ""), traced: Boolean(page.geoTrace), tableFocus: page.tableFocus, tableState: page.tableState, view3d: page.view3d })
       : calculatorMenu;
   }, [page, listsInfo]);
   // The packs' commands go in a submenu after the handheld's last item, so no handheld key moves (extend.ts).
@@ -4834,10 +5347,27 @@ export function CasApp() {
       if (splitting) {
         if (key.k === "left" || key.k === "up") setDoc((d) => moveSplit(d, -0.05));
         else if (key.k === "right" || key.k === "down") setDoc((d) => moveSplit(d, 0.05));
+        else if (key.k === "char" && (key.c === "+" || key.c === "-" || key.c === "−"))
+          // + and − step through the layouts with room for the page's apps, as the handheld's tip says.
+          setDoc((d) => {
+            const g = groupIndex(d, d.pages[d.active]?.id ?? -1);
+            if (g < 0) return d;
+            const now = d.groups![g]!;
+            const apps = now.slots.filter((x) => x !== null).length;
+            const fits = [2, 3, 4, 5, 6, 7, 8].filter((l) => (LAYOUTS[l]?.regions ?? 0) >= apps);
+            const at = fits.indexOf(now.layout);
+            const next = fits[(at + (key.c === "+" ? 1 : fits.length - 1)) % fits.length];
+            return next === undefined ? d : selectLayout(d, next);
+          });
         else if (key.k === "enter" || key.k === "esc") setSplitting(false);
         return;
       }
       if (key.k === "switchApp") {
+        // A Graphs page with its table split beside it: Ctrl+Tab moves the keys between graph and table, as on the handheld.
+        if (page?.kind === "graphs" && page.table && page.view !== "3d") {
+          setGraphs((g) => ({ ...g, tableFocus: !g.tableFocus }));
+          return;
+        }
         focusRegion(1);
         return;
       }
@@ -4883,23 +5413,43 @@ export function CasApp() {
         }
         return;
       }
+      // A function table's picker takes every key until it's closed, menus too, as on the handheld.
+      const openTable = page?.kind === "lists" ? page.table : page?.kind === "graphs" && page.tableFocus ? page.tableState : undefined;
+      if (openTable?.pick !== undefined && !["up", "down", "enter", "click", "esc"].includes(key.k)) return;
       if (key.k === "ctxmenu") {
         // ctrl menu: the context menu, where a page has one built; elsewhere the page's menu, as before.
-        if (page?.kind === "lists" && !page.table) {
+        if (page?.kind === "lists" && page.table) {
+          // The function table's ctrl menu follows the cell under the cursor; on a formula there's none.
+          const m = tableContextMenu(page.table, tableFnsOf(page));
+          if (m) showMenu(m);
+          return;
+        }
+        if (page?.kind === "graphs" && page.table && page.tableFocus && page.view !== "3d") {
+          const m = tableContextMenu(page.tableState ?? fnt.openTable(pageTableFns(page).map((f) => f.label), []), tableFnsOf(page));
+          if (m) showMenu(m);
+          return;
+        }
+        if (page?.kind === "lists") {
           showMenu(listsContextMenu(page, listsInfo(page)));
           return;
         }
         if (page?.kind === "geometry") {
-          showMenu(geometryContextMenu(page, recentUsed.current.geometry ?? [], [...defined].sort()));
+          // For what's under the pointer, as on the handheld: an object (or a label's object) there becomes the
+          // selection, so the menu's items act on it, unless it's one of several selected.
+          const under = geoPointer.current;
+          const id = under && "obj" in under ? under.obj : under && "label" in under ? under.label : null;
+          const p = id && !(page.multi && page.multi.length > 1 && page.multi.includes(id)) ? { ...page, sel: id, multi: undefined } : page;
+          if (p !== page) setGeo((g) => ({ ...g, sel: id, multi: undefined }));
+          showMenu(geometryContextMenu(p, recentUsed.current.geometry ?? [], [...defined].sort(), under));
           return;
         }
         if (page?.kind === "notes") {
-          const here = notesApi.current?.context() ?? { inBox: false, selection: false, warning: false, inactive: false };
-          showMenu(notesContextMenu({ ...here, variables: userVars }));
+          const here = notesApi.current?.context() ?? { inBox: false, selection: false, warning: false, inactive: false, error: false, selected: "" };
+          showMenu(notesContextMenu({ ...here, variables: userVars, clip: clipUsed.current }));
           return;
         }
         if (page?.kind === "datastats") {
-          showMenu(dataContextMenu(page, dataInfo.current, COLOUR_PALETTE));
+          showMenu(dataContextMenu(page, dataInfo.current, COLOUR_PALETTE, !page.x && !page.y && listNames().length === 0, dataPointer.current));
           return;
         }
         if (page?.kind === "calculator") {
@@ -4911,22 +5461,44 @@ export function CasApp() {
               selection: edit.anchor !== undefined && edit.anchor !== edit.cursor.index,
               warning: Boolean(entry?.warning),
               variables: userVars,
+              history: page.history.length > 0,
+              clip: clipUsed.current,
+              // Math Actions on what the menu is on: the entry line, or the selected history entry's input or answer.
+              math: mathMenu(page.sel === null ? rowToLinear(edit.row) : (page.sel.part === "output" ? entry?.outputText : entry?.inputText) ?? ""),
             }),
           );
           return;
         }
         if (page?.kind === "graphs" && page.view === "3d") {
-          showMenu(graph3dContextMenu());
+          showMenu(graph3dContextMenu(page, recentUsed.current.graphs ?? [], COLOUR_PALETTE));
           return;
         }
         if (page?.kind === "graphs" && page.view !== "3d" && page.geo?.sel) {
           // A selected point, line or shape: its own menu, as on a Geometry page (with axes unless the view is Plane Geometry).
-          showMenu(onGraphsPage(geometryContextMenu({ ...geoOfGraph(page), axes: page.view !== "plane" }, recentUsed.current.graphs ?? [], [...defined].sort())));
+          const kind = page.geo.objects.find((o) => o.id === page.geo!.sel)?.kind ?? "";
+          showMenu(graphsObjectContextMenu(onGraphsPage(geometryContextMenu({ ...geoOfGraph(page), axes: page.view !== "plane" }, recentUsed.current.graphs ?? [], [...defined].sort())), kind));
           return;
         }
         if (page?.kind === "graphs" && page.view !== "3d" && !page.geo?.sel) {
-          const state = { axes: page.axes, entryLine: page.editing !== null, grid: page.grid, table: page.table, view: page.view, pick: page.pick, pinAll: page.pinAll, traced: Boolean(page.geoTrace) };
-          showMenu(graphsContextMenu(state, recentUsed.current.graphs ?? [], COLOUR_PALETTE));
+          // The menu follows the pointer (checked on a real CX II CAS); with no pointer on the page (the
+          // keyboard alone), it's for the graph last clicked.
+          const t = menuFor(page, graphHover.current ?? (page.pick !== undefined ? { kind: "fn", n: page.pick } : PAGE));
+          graphCtx.current = t;
+          if (t.kind === "fn" && page.pick !== t.n) setGraphs((g) => ({ ...g, pick: t.n }));
+          const rel = t.kind === "rel" ? page.relations?.find((r) => r.n === t.n) : undefined;
+          const state = {
+            axes: page.axes,
+            entryLine: page.editing !== null,
+            grid: page.grid,
+            table: page.table,
+            view: page.view,
+            pinAll: page.pinAll,
+            traced: Boolean(page.geoTrace),
+            selection: Boolean(page.picked?.length || page.selected),
+            // A second-degree relation may be a conic; a line isn't, and its Analyze Conics is greyed.
+            conic: Boolean(rel && /[xy]\s*\^\s*\(?\s*2|x\s*\*?\s*y\b/.test(rel.text)),
+          };
+          showMenu(graphsPointerMenu(page, t, state, recentUsed.current.graphs ?? [], COLOUR_PALETTE));
           return;
         }
       }
@@ -4937,7 +5509,60 @@ export function CasApp() {
       if (key.k === "doc") {
         const g = page ? groupIndex(doc, page.id) : -1;
         const stacks = page ? undo.current.get(page.id) : undefined;
-        showMenu(withIcons(docMenu({ redo: Boolean(stacks?.future.length), layout: g < 0 ? 1 : (doc.groups![g]!.layout) }), ICON_PLANS.doc));
+        const all = units(doc);
+        const at = unitOf(doc, doc.active);
+        // Edit's Cut, Copy, Paste and Color follow what's selected and what's been copied (checked on a real
+        // CX II CAS): Paste only where text can go, Color the page's own while something there can be coloured.
+        const clip = clipUsed.current || listsClip.current !== null;
+        const named = (m: Menu, label: string) => m.find((it) => it.label === label);
+        let edit: Partial<DocMenuState> = { cut: false, copy: false, paste: false };
+        if (page?.kind === "calculator") {
+          // A history item can only be copied, and nothing is pasted into it.
+          const sel = Boolean(selection(page.edit));
+          edit = page.sel ? { cut: false, copy: true, paste: false } : { cut: sel, copy: sel, paste: clip };
+        } else if (page?.kind === "graphs") {
+          const typing = page.editing !== null;
+          const sel = typing && Boolean(selection(page.edit));
+          const ctx =
+            page.view === "3d"
+              ? []
+              : page.geo?.sel
+                ? geometryContextMenu({ ...geoOfGraph(page), axes: page.view !== "plane" }, [], [])
+                : graphsContextMenu({ axes: page.axes, entryLine: typing, grid: page.grid, table: page.table, view: page.view, pick: page.pick, pinAll: page.pinAll, traced: Boolean(page.geoTrace) }, [], COLOUR_PALETTE);
+          edit = { cut: sel, copy: sel, paste: typing && clip, color: colorFrom(ctx) };
+        } else if (page?.kind === "lists" && !page.table) {
+          // Cut and Copy are the spreadsheet's own and always there, even on an empty cell, name or formula
+          // (unlike its ctrl menu); so is Paste once cells have been taken. Color only on the cells.
+          const ctx = listsContextMenu(page, listsInfo(page));
+          const cells = page.pick !== undefined || page.sel.row >= 2;
+          const paste = named(ctx, "Paste");
+          edit = {
+            cut: menuApp("Cut", "listsCut"),
+            copy: menuApp("Copy", "listsCopy"),
+            paste: listsClip.current && paste ? paste : clipUsed.current,
+            color: cells ? colorFrom(ctx) : undefined,
+          };
+        } else if (page?.kind === "notes") {
+          const here = notesApi.current?.context() ?? { inBox: false, selection: false, warning: false, inactive: false };
+          edit = { cut: here.selection, copy: here.selection, paste: clip, color: colorFrom(notesContextMenu({ ...here, variables: userVars })) };
+        } else if (page?.kind === "geometry") edit.color = colorFrom(geometryContextMenu(page, [], []));
+        else if (page?.kind === "datastats") edit.color = colorFrom(dataContextMenu(page, dataInfo.current, COLOUR_PALETTE, !page.x && !page.y && listNames().length === 0));
+        else if (page?.kind === "program") {
+          const box = prgEditor.current;
+          const sel = Boolean(box && box.selectionStart !== box.selectionEnd);
+          edit = { cut: sel, copy: sel, paste: clip };
+        } else if (page) edit = {};
+        showMenu(withIcons(docMenu({ redo: Boolean(stacks?.future.length), layout: g < 0 ? 1 : (doc.groups![g]!.layout), prev: at > 0, next: at < all.length - 1, group: page !== undefined && all[at + 1] !== undefined && problemOf(doc.pages[all[at + 1]!.pages[0]!]!) === problemOf(page), apps: g < 0 ? 1 : doc.groups![g]!.slots.filter((x) => x !== null).length, ...edit }), ICON_PLANS.doc));
+        return;
+      }
+      if (key.k === "capture") {
+        // ctrl . (capture), from any page: each Manual Data Capture column in the problem takes its variable's value now.
+        void followLists(true);
+        return;
+      }
+      if (key.k === "vars" && page?.kind === "lists" && !page.edit && !page.table) {
+        // var on a spreadsheet's cell, name or formula row: Store Var, Unlink and Link To:, as on the handheld.
+        showMenu(listsVarMenu(page, listsInfo(page)));
         return;
       }
       if (key.k === "vars") {
@@ -4971,6 +5596,7 @@ export function CasApp() {
       basicDraw,
       prepWizard,
       listsInfo,
+      followLists,
       userVars,
       defined,
       sorter,
@@ -5104,7 +5730,7 @@ export function CasApp() {
     if (key.k === "cut") {
       // Ctrl+X: copy the selected part of the entry line, then remove it. History can't be cut, only copied.
       if (page?.kind === "calculator" && page.sel) copySelection();
-      else if ((page?.kind === "calculator" || page?.kind === "graphs") && selection(page.edit)) {
+      else if ((page?.kind === "calculator" || page?.kind === "graphs" || page?.kind === "lists") && page.edit && selection(page.edit)) {
         copySelection();
         handleKey({ k: "delete" });
       }
@@ -5118,7 +5744,8 @@ export function CasApp() {
    * with part of the entry line selected it copies that.
    */
   const copySelection = () => {
-    if ((page?.kind === "calculator" || page?.kind === "graphs") && !(page.kind === "calculator" && page.sel) && selection(page.edit)) {
+    clipUsed.current = true;
+    if ((page?.kind === "calculator" || page?.kind === "graphs" || page?.kind === "lists") && !(page.kind === "calculator" && page.sel) && page.edit && selection(page.edit)) {
       void navigator.clipboard?.writeText(selectionText(page.edit)).catch(() => undefined);
       return;
     }
@@ -5161,11 +5788,35 @@ export function CasApp() {
       .catch(() => setError("Error: The browser didn't allow writing to the clipboard."));
   };
 
+  /** The Program Editor's selected text, if any, for Edit ▸ Cut and Copy. */
+  const programSelection = () => {
+    const box = prgEditor.current;
+    return box && box.selectionStart !== box.selectionEnd ? box.value.slice(box.selectionStart, box.selectionEnd) : "";
+  };
   editOps.current = {
-    copy: copySelection,
+    copy: () => {
+      if (page?.kind === "notes") {
+        clipUsed.current = true;
+        notesApi.current?.clip("copy");
+      } else if (page?.kind === "program") {
+        const text = programSelection();
+        if (!text) return;
+        clipUsed.current = true;
+        void navigator.clipboard?.writeText(text).catch(() => undefined);
+      } else copySelection();
+    },
     cut: () => {
-      if (page?.kind === "calculator" && page.sel) copySelection();
-      else if ((page?.kind === "calculator" || page?.kind === "graphs") && selection(page.edit)) {
+      if (page?.kind === "notes") {
+        clipUsed.current = true;
+        notesApi.current?.clip("cut");
+      } else if (page?.kind === "program") {
+        const text = programSelection();
+        if (!text) return;
+        clipUsed.current = true;
+        void navigator.clipboard?.writeText(text).catch(() => undefined);
+        handleKey({ k: "delete" });
+      } else if (page?.kind === "calculator" && page.sel) copySelection();
+      else if ((page?.kind === "calculator" || page?.kind === "graphs" || page?.kind === "lists") && page.edit && selection(page.edit)) {
         copySelection();
         handleKey({ k: "delete" });
       }
@@ -5175,7 +5826,7 @@ export function CasApp() {
   /** Another region's app on a page laid out with several: drawn as it stands, taking no keys. */
   const renderOther = (p: Page): ReactNode => {
     const none = () => undefined;
-    const ready = status === "ready" || status === "busy";
+    const ready = engineReady;
     switch (p.kind) {
       case "calculator":
         return <CalculatorApp page={p} onPick={none} onCaret={none} onWarning={none} onCursor={none} onSelect={none} />;
@@ -5899,7 +6550,7 @@ export function CasApp() {
       if (kind === "calculator") menu = calculatorMenu;
       else if (kind === "graphs") {
         const g = newPage("graphs") as GraphsPage;
-        menu = graphsMenu({ axes: g.axes, entryLine: false, grid: g.grid, table: false, hideAnalytic: g.hideAnalytic, hideEndValues: g.hideEndValues, hideGuides: g.hideGuides, view: "plane", hideScale: g.hideScale });
+        menu = graphsMenu({ axes: g.axes, entryLine: false, grid: g.grid, table: false, hideAnalytic: g.hideAnalytic, hideEndValues: g.hideEndValues, hideGuides: g.hideGuides, hideScale: g.hideScale });
       } else if (kind === "lists") {
         const l = newPage("lists") as ListsPage;
         menu = listsMenu("a[]", "", l.table, "=", "b[]", listsInfo(l));
@@ -6044,7 +6695,7 @@ export function CasApp() {
   };
   const currentOutgoing = (): Outgoing | null => {
     if (view !== "doc") return null;
-    const r = exportTns(doc, settings, engine.current?.saved);
+    const r = exportTns(doc, settings, engineDefs());
     return { name: isScratch ? "Scratchpad" : doc.title, bytes: r.bytes, warn: droppedMessage(r) };
   };
   const dialogNow = (): AgentDialog | null => {
@@ -6393,6 +7044,13 @@ export function CasApp() {
   // shortcut: citations are checked against the document when the chat redraws, not on every edit; pass a doc version if one goes stale.
   const infoTitle = isScratch ? "Scratchpad" : doc.title;
   const infoPages = pageNames.join("\n");
+  /**
+   * The angle the top bar shows: a Graphs page's Graphing Angle and a Geometry page's Geometry
+   * Angle (Degree unless changed) when they aren't Auto, else the document's. Checked on a real
+   * CX II CAS: a new Geometry page in a Radian document shows DEG, and RAD once its angle is Auto.
+   */
+  const ownAngle = page?.kind === "geometry" ? (page.gsettings?.geoAngle ?? "Degree") : page?.kind === "graphs" ? page.gsettings?.graphAngle : undefined;
+  const shownAngle = ({ Radian: "RAD", Degree: "DEG", Gradian: "GRAD" } as const)[ownAngle ?? ""] ?? (settings.angle === "rad" ? "RAD" : settings.angle === "deg" ? "DEG" : "GRAD");
   const infoDirty = !isScratch && dirty;
   const infoSaved = !isScratch && Boolean(openPath);
   const infoHighlights = view === "doc" ? shownHighlights.length : 0;
@@ -6758,6 +7416,8 @@ export function CasApp() {
         aria-describedby="cas-help"
         onKeyDown={onKeyDown}
         onPaste={onPaste}
+        onCopy={() => void (clipUsed.current = true)}
+        onCut={() => void (clipUsed.current = true)}
         onMouseDown={(e) => {
           // A click in the Python editor keeps its own focus (and caret).
           if ((e.target as HTMLElement).closest("[data-py-editor], [data-prg-editor]")) return;
@@ -6829,9 +7489,10 @@ export function CasApp() {
                   setView(view === "new" ? backTo.current : "home");
                 }
               }}
-              angle={settings.angle === "rad" ? "RAD" : settings.angle === "deg" ? "DEG" : "GRAD"}
+              angle={view === "doc" ? shownAngle : settings.angle === "rad" ? "RAD" : settings.angle === "deg" ? "DEG" : "GRAD"}
               onSelectPage={(u) => setDoc((d) => ({ ...d, active: units(d)[u]?.pages[0] ?? d.active }))}
-              onToggleAngle={() => {
+              // A page with its own angle setting keeps it: the click changes only the document's.
+              onToggleAngle={view === "doc" && ownAngle && ownAngle !== "Auto" ? undefined : () => {
                 const next: Settings = { ...settings, angle: settings.angle === "rad" ? "deg" : settings.angle === "deg" ? "grad" : "rad" };
                 setSettings(next);
                 void engine.current?.applySettings(next);
@@ -6958,13 +7619,11 @@ export function CasApp() {
               )}
               {view === "doc" && page?.kind === "lists" && page.table && (
                 <FunctionTable
-                  fns={tableColumns(page, problemFunctions(doc, problemOf(page)))}
-                  selected={page.table.col ?? 0}
-                  widths={page.table.widths}
-                  start={page.table.start}
-                  step={page.table.step}
+                  state={page.table}
+                  fns={tableFnsOf(page)}
                   giac={engine.current?.giac ?? null}
-                  ready={status === "ready" || status === "busy"}
+                  ready={engineReady}
+                  onLine={onTableLine}
                   className="absolute inset-0"
                 />
               )}
@@ -6990,7 +7649,7 @@ export function CasApp() {
                 <DataStatsApp
                   page={page}
                   giac={engine.current?.giac ?? null}
-                  ready={status === "ready" || status === "busy"}
+                  ready={engineReady}
                   defined={defined}
                   toGiac={(text) => translate(parse(text), settings).giac}
                   onAxis={(axis) => runAction({ kind: "app", id: `dsAxis:${axis}` })}
@@ -6998,7 +7657,10 @@ export function CasApp() {
                   onData={(changes) => void dataDragged(changes)}
                   onWindow={(w) => (dataWindow.current = w)}
                   onInfo={(info) => (dataInfo.current = info)}
+                  caption={page.caption ?? listNames()[0]}
                   onSay={say}
+                  pointer={dataPointer}
+                  onCtxMenu={() => handleKey({ k: "ctxmenu" })}
                   {...sliderProps(setDataSlider, page.sliders)}
                 />
               )}
@@ -7011,6 +7673,8 @@ export function CasApp() {
                   onAsk={askGeoAmount}
                   env={geoEnv}
                   onConditions={geoConditions}
+                  pointer={geoPointer}
+                  onCtxMenu={() => handleKey({ k: "ctxmenu" })}
                   {...sliderProps(setGeoSlider, page.sliders)}
                 />
               )}
@@ -7068,11 +7732,10 @@ export function CasApp() {
                 <Graph3D
                   page={page}
                   giac={engine.current?.giac ?? null}
-                  ready={status === "ready" || status === "busy"}
-                  onTurn={(dy, dp) => setGraphs((g) => {
-                    const v = { yaw: -0.7, pitch: 0.55, ...g.view3d };
-                    return { ...g, view3d: { yaw: v.yaw + dy, pitch: Math.max(-1.5, Math.min(1.5, v.pitch + dp)) } };
-                  })}
+                  ready={engineReady}
+                  onTurn={(across, up) => setGraphs((g) => turn3d(g, across, up))}
+                  {...sliderProps(setSlider, page.sliders)}
+                  onView={(id) => setGraphs((g) => graph3dView(g, id))}
                   onCursor={(cursor) => setGraphs((g) => ({ ...g, edit: { row: g.edit.row, cursor } }))}
                   onSelect={(a, b) => setGraphs((g) => ({ ...g, edit: selectBetween(g.edit, a, b) }))}
                   onParams={() => void runGraphEffect(page, { plotParams: true })}
@@ -7082,13 +7745,22 @@ export function CasApp() {
                 <GraphsApp
                   page={page}
                   highlights={pageHighlights}
+                  tableFns={page.table ? tableFnsOf(page) : undefined}
+                  onTableLine={onTableLine}
                   giac={engine.current?.giac ?? null}
-                  ready={status === "ready" || status === "busy"}
+                  ready={engineReady}
                   onSamples={(s) => (samples.current = s)}
+                  onPoints={(p) => (fitPoints.current = p)}
                   onWindow={(window) => setGraphs((g) => ({ ...g, window }))}
                   onToolX={onToolX}
                   onTraceStops={onTraceStops}
-                  onPick={(n) => setGraphs((g) => (g.pick === (n ?? undefined) ? g : { ...g, pick: n ?? undefined }))}
+                  onPick={(o) => setGraphs((g) => clickObj(g, o))}
+                  onHover={(t) => (graphHover.current = t)}
+                  onContext={(t) => {
+                    graphHover.current = t;
+                    handleKey({ k: "ctxmenu" });
+                  }}
+                  onTextMove={(i, x, y) => setGraphs((g) => ({ ...g, texts: (g.texts ?? []).map((t, k) => (k === i ? { ...t, x, y } : t)) }))}
                   onShape={(n, text) => void runGraphEffect(page, { define: { n, text } })}
                   degrees={settings.angle === "deg"}
                   onMathDraw={(pts) => {
@@ -7116,7 +7788,7 @@ export function CasApp() {
                   }}
                   onEditFn={(n) => setGraphs((g) => openEntry(g, n))}
                   onEditRel={(n) => setGraphs((g) => openRelation(g, n))}
-                  onEditPar={(n) => setGraphs((g) => (g.parametrics?.find((c) => c.n === n)?.polar ? openPolar(g, settings.angle === "deg", n) : openParametric(g, settings.angle === "deg", n)))}
+                  onEditPar={(n, polar) => setGraphs((g) => (polar ? openPolar(g, settings.angle === "deg", n) : openParametric(g, settings.angle === "deg", n)))}
                   onEditSeq={(n) => setGraphs((g) => openSequence(g, n))}
                   onDESettings={() => graphAction("deSettings")}
                   onSlider={(name, value, final) => {
@@ -7513,9 +8185,7 @@ export function CasApp() {
                 aria-label={`Show ${a.name}`}
                 className="pointer-events-auto flex h-8 max-w-44 items-center gap-2 rounded-t-xl border border-b-0 border-white/[0.08] bg-[#141414]/95 pr-3 pl-1.5 text-xs text-foreground backdrop-blur-xl transition-colors hover:bg-[#1f1f1f]"
               >
-                <span aria-hidden className={cn("grid size-5 shrink-0 place-items-center rounded-md bg-linear-to-br text-white", a.tint)}>
-                  <a.icon size={11} strokeWidth={2} />
-                </span>
+                <AddonIcon id={a.id} size={20} />
                 <span className="truncate">{a.name}</span>
               </motion.button>
             ))}
@@ -7546,15 +8216,9 @@ async function endTest() {
   window.location.reload();
 }
 
-/** The functions of a problem's Graphs pages, for a Lists & Spreadsheet function table. */
+/** The functions of a problem's Graphs pages, for a function table. */
 function problemFunctions(doc: CasDocument, problem: number): TableFn[] {
   return doc.pages.flatMap((p) => (p.kind === "graphs" && problemOf(p) === problem ? graphFunctions(p) : []));
-}
-
-/** The functions a Lists page's table shows, in its column order: those Choose… and Delete Column left, else all of them. */
-function tableColumns(page: ListsPage, fns: TableFn[]): TableFn[] {
-  const order = page.table?.fns;
-  return order ? order.map((n) => fns.find((f) => f.n === n)).filter((f): f is TableFn => Boolean(f)) : fns;
 }
 
 function pageTakesEsc(page: Page | undefined, py: { status: PyStatus; canvas: DrawOp[] | null }): boolean {
@@ -7562,13 +8226,13 @@ function pageTakesEsc(page: Page | undefined, py: { status: PyStatus; canvas: Dr
     case "calculator":
       return page.sel !== null;
     case "graphs":
-      return page.tool !== null || page.editing !== null || page.pick !== undefined || Boolean(page.geo?.tool || page.geo?.sel || page.geo?.mode || page.zoomBox || page.mathDraw || page.pathPlot || page.selected);
+      return Boolean(page.table && page.tableFocus) || page.tool !== null || page.editing !== null || page.pick !== undefined || Boolean(page.geo?.tool || page.geo?.sel || page.geo?.mode || page.zoomBox || page.mathDraw || page.pathPlot || page.selected || (page.view === "3d" && page.view3d?.mode));
     case "geometry":
       return Boolean(page.tool || page.sel || page.mode || page.multi?.length);
     case "datastats":
       return dataTakesEsc(page);
     case "lists":
-      return page.edit !== null || Boolean(page.mode || page.pick || page.table?.resize);
+      return page.edit !== null || Boolean(page.mode || page.pick || page.table?.resize || page.table?.edit || page.table?.pick !== undefined);
     case "pyshell":
       return py.status === "running" || py.canvas !== null || page.input !== "";
     default:

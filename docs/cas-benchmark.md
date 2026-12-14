@@ -1,6 +1,6 @@
 # Calculator benchmark
 
-266 of 266 commands give the handheld's answer (100%).
+282 of 282 commands give the handheld's answer (100%).
 
 The Calculator menu has 346 items, as the handheld's: 346 are built and 0 are greyed (not built yet).
 
@@ -22,7 +22,7 @@ The Calculator menu has 346 items, as the handheld's: 346 are built and 0 are gr
 
 Each command is typed as a student would and run through the same `evaluate()` the page uses, on the real Giac build. Regenerate with `npm run bench`.
 
-### Algebra (43/43)
+### Algebra (55/55)
 
 | Command | Typed | Answer | |
 |---|---|---|---|
@@ -67,6 +67,18 @@ Each command is typed as a student would and run through the same `evaluate()` t
 | domain (no reals) | `domain(ln(x)+ln(-x),x)` | `false` | ✓ |
 | solve (exponential, one log each side) | `solve(10^x=20,x)` | `x=ln(20)/(ln(10))` | ✓ |
 | solve (with a condition joined by and) | `solve(x^2=4 and x>0,x)` | `x=2` | ✓ |
+| ≠ with x unset | `x≠2` | `x≠2` | ✓ |
+| ≠ of numbers | `2≠2` | `false` | ✓ |
+| ≠ with x stored | `x≠2` | `true` | ✓ |
+| ≠ a constant apart | `x+1≠x` | `true` | ✓ |
+| ≠ of lists | `{1,2}≠{1,3}` | `{false,true}` | ✓ |
+| ≠ to 14 digits | `√(2)≠1.4142135623731` | `false` | ✓ |
+| ≠ in a when | `when(x≠2,1,0)` | `piecewise(1,x≠2,0,x=2)` | ✓ |
+| not of = | `not x=2` | `x≠2` | ✓ |
+| solve with ≠ | `solve(x^2≠4,x)` | `x≠-2 and x≠2` | ✓ |
+| ≠ with a constraint | `x≠2\|x>0` | `x>0 and x≠2` | ✓ |
+| zeros with \|≠ | `zeros(x^2-4,x)\|x≠2` | `{-2}` | ✓ |
+| < kept as typed | `x+1<3` | `x+1<3` | ✓ |
 | product order | `d(a*x^2+b*x,x)` | `2*a*x+b` | ✓ |
 | power of a product | `(2x)^3` | `8*x^3` | ✓ |
 
@@ -300,7 +312,7 @@ Each command is typed as a student would and run through the same `evaluate()` t
 | dbd (day first) | `dbd(101.07,106.07)` | `151` | ✓ |
 | amortTbl | `amortTbl(2,360,6,200000,-1199.1,0,12,12)` | `[[0,0.,0.,200000.][1,-1000.,-199.1,199801.][2,-999.,-200.1,199601.]]` | ✓ |
 
-### Define & variables (19/19)
+### Define & variables (23/23)
 
 | Command | Typed | Answer | |
 |---|---|---|---|
@@ -309,6 +321,10 @@ Each command is typed as a student would and run through the same `evaluate()` t
 | store with := | `b*2` | `14` | ✓ |
 | piecewise | `g(-2)` | `4` | ✓ |
 | with operator \| | `x^2+1\|x=3` | `10` | ✓ |
+| & joins strings | `"x="&string(3)` | `"x=3"` | ✓ |
+| & with a stored string | `s&"x"` | `"hix"` | ✓ |
+| & before = | `"a"&"b"="ab"` | `true` | ✓ |
+| & with a number | `"ab"&3` | `Error: Wrong kind of input` | ✓ |
 | DelVar | `c` | `c` | ✓ |
 | Func with For | `s(100)` | `5050` | ✓ |
 | Func with If…ElseIf…Else | `f(2)+f(3)*10+f(1)*100` | `12` | ✓ |

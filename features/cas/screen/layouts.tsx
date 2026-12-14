@@ -20,6 +20,8 @@ import { StatefulButton } from "@/components/motion/button/stateful";
 import { DownloadButton } from "@/components/motion/download-button";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/motion/dropdown-menu";
 import { Tooltip } from "@/components/motion/tooltip";
+import { AddonIcon } from "../addons/addon-icon";
+import { hueOf } from "../addons/marks";
 import { cn } from "@/shared/lib/utils";
 import { cue } from "../sound";
 import { opensAs, type AddonEntry } from "../addons/registry";
@@ -93,13 +95,7 @@ export function AddonIcons({
               onClick={() => (cue(on ? "close" : "open"), onToggle(a.id))}
               className={cn(button, labels && on && "bg-foreground/[0.06] text-foreground")}
             >
-              <span
-                aria-hidden
-                className={cn("grid place-items-center bg-linear-to-br text-white shadow-[inset_0_1px_0_rgba(255,255,255,0.25)]", a.tint)}
-                style={{ width: size, height: size, borderRadius: Math.round(size * 0.28) }}
-              >
-                <a.icon size={Math.round(size * 0.55)} strokeWidth={2} />
-              </span>
+              <AddonIcon id={a.id} size={size} />
               {labels && <span className="truncate">{a.name}</span>}
               {/* Open: a dot under it, as a dock shows a running app (beside it, in a column). */}
               <span
@@ -324,9 +320,7 @@ export function SplitPane({
               )}
             >
               {on && <motion.span layoutId="split-tab" transition={LAYOUT_SPRING} className="absolute inset-0 rounded-t-lg bg-[#1b1d20]" />}
-              <span aria-hidden className={cn("relative grid size-4 place-items-center rounded-[4px] bg-linear-to-br text-white", a.tint)}>
-                <a.icon size={10} strokeWidth={2.2} />
-              </span>
+              <AddonIcon id={a.id} size={16} className="relative" />
               <span className="relative">{a.name}</span>
             </button>
           );
@@ -348,9 +342,7 @@ export function SplitPane({
                   onClick={() => (cue("open"), onOpen(a.id))}
                   className="flex w-full items-center gap-3 rounded-lg px-2 py-2.5 text-left outline-none transition-colors duration-140 hover:bg-white/[0.04] focus-visible:ring-2 focus-visible:ring-focus"
                 >
-                  <span aria-hidden className={cn("grid size-8 shrink-0 place-items-center rounded-[9px] bg-linear-to-br text-white", a.tint)}>
-                    <a.icon size={16} strokeWidth={2} />
-                  </span>
+                  <AddonIcon id={a.id} size={32} />
                   <span className="min-w-0">
                     <span className="block text-[13px] font-medium">{a.name}</span>
                     <span className="block truncate text-[12px] text-muted-foreground">{a.tagline}</span>
@@ -392,9 +384,7 @@ export function PhoneTabs({ addons, open, shown, onPick, onCalculator }: { addon
         return (
           <button key={id} type="button" role="tab" aria-selected={id === shown} onClick={() => onPick(id)} className={tab(id === shown)}>
             {id === shown && pill}
-            <span aria-hidden className={cn("relative grid size-4 place-items-center rounded-[4px] bg-linear-to-br text-white", a.tint)}>
-              <a.icon size={10} strokeWidth={2.2} />
-            </span>
+            <AddonIcon id={a.id} size={16} className="relative" />
             <span className="relative">{a.name}</span>
           </button>
         );
@@ -451,7 +441,8 @@ export function PaperTabs({
               aria-pressed={on}
               data-addon-icon={a.id}
               onClick={() => (cue(on ? "close" : "open"), onToggle(a.id))}
-              className={cn(tab, "bg-linear-to-b text-white shadow-[inset_0_1px_0_rgba(255,255,255,0.25)]", a.tint, row ? !on && "translate-y-1.5 opacity-80" : on ? "translate-x-1" : "opacity-85 hover:translate-x-0.5")}
+              style={{ backgroundColor: hueOf(a.id) }}
+              className={cn(tab, "text-white shadow-[inset_0_1px_0_rgba(255,255,255,0.25)]", row ? !on && "translate-y-1.5 opacity-80" : on ? "translate-x-1" : "opacity-85 hover:translate-x-0.5")}
             >
               {a.name}
             </button>
@@ -562,9 +553,7 @@ export function Island({
               <span className="flex items-center gap-2">
                 <span className="flex -space-x-1.5">
                   {open.map((a) => (
-                    <span key={a.id} aria-hidden className={cn("grid size-5 place-items-center rounded-[6px] bg-linear-to-br text-white ring-2 ring-black", a.tint)}>
-                      <a.icon size={11} strokeWidth={2.2} />
-                    </span>
+                    <span key={a.id} className="rounded-[6px] ring-2 ring-black"><AddonIcon id={a.id} size={20} /></span>
                   ))}
                 </span>
                 <span className="text-[12px] text-muted-foreground">{open.at(-1)!.name}</span>
@@ -598,9 +587,7 @@ export function Island({
                   }}
                   className="flex flex-col items-center gap-1.5 rounded-xl py-2.5 text-[11px] text-foreground/80 outline-none transition-colors duration-140 hover:bg-white/[0.06] focus-visible:ring-2 focus-visible:ring-focus"
                 >
-                  <span aria-hidden className={cn("grid size-10 place-items-center rounded-[11px] bg-linear-to-br text-white shadow-[inset_0_1px_0_rgba(255,255,255,0.25)]", a.tint)}>
-                    <a.icon size={20} strokeWidth={2} />
-                  </span>
+                  <AddonIcon id={a.id} size={40} />
                   <span className="max-w-full truncate px-1">{a.name}</span>
                   <span aria-hidden className={cn("size-1 rounded-full bg-foreground", on ? "opacity-100" : "opacity-0")} />
                 </button>

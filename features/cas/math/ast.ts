@@ -10,8 +10,8 @@
  *
  * Precedence follows the handheld: → and := lowest, then "|", or/xor, and,
  * not, relations, + −, × ÷ (implicit multiplication included), negation,
- * ^ (right-associative, so −2^2 = −4 and 2^3^2 = 512), postfix operators,
- * function application.
+ * & (joining strings), ^ (right-associative, so −2^2 = −4 and 2^3^2 = 512),
+ * postfix operators, function application.
  */
 
 import { COMMAND_NAMES } from "../catalog/commands";
@@ -57,6 +57,8 @@ export type BinOp =
   | ":"
   /** Polar form, r∠θ. */
   | "∠"
+  /** Two strings joined: "ab"&"cd" is "abcd". */
+  | "&"
   /** Side by side, nothing between: an answer's degrees, minutes and seconds, 25°42'(360/7)" (▶DMS). */
   | "";
 
@@ -233,9 +235,11 @@ export function tokenize(src: string, asTyped = false): Tok[] {
       continue;
     }
     if (c === '"') {
+      // Two quotes inside a string are one quote in it, as the handheld reads
+      // "a""b" (checked on a real CX II CAS) and as Giac writes one back.
       let v = "";
       i++;
-      while (i < chars.length && peek() !== '"') v += take();
+      while (i < chars.length && (peek() !== '"' || peek(1) === '"')) v += peek() === '"' ? (i++, take()) : take();
       i++;
       out.push({ t: "str", v });
       space = false;
@@ -373,6 +377,9 @@ const BIN_PREC: Record<string, number> = {
   "-": 7,
   "*": 8,
   "/": 8,
+  // "a"&"b"*2 is 2·"ab" and −"a"&"b" is −"ab", but "a"&"b"^2 is an error: & binds
+  // tighter than × and negation, looser than ^ (checked on a real CX II CAS).
+  "&": 9.5,
   "^": 10,
 };
 /** Everything binds tighter than the ":" between commands. */
@@ -381,8 +388,14 @@ const PREC_NOT = 5;
 const PREC_NEG = 9;
 const PREC_MUL = 8;
 
-export function parse(src: string, { giac = false }: { giac?: boolean } = {}): Ast {
-  const p = new Parser(tokenize(src, giac));
+/**
+ * giac: Giac's own answer, whose names keep their case (Gamma). asTyped: names
+ * keep the case they're written in, for maths shown as written rather than
+ * typed (a formula sheet's A = πr² beside its a and b); the handheld folds a
+ * name typed into the entry line to lower case, so typing never uses it.
+ */
+export function parse(src: string, { giac = false, asTyped = giac }: { giac?: boolean; asTyped?: boolean } = {}): Ast {
+  const p = new Parser(tokenize(src, asTyped));
   const ast = p.statement();
   p.expectEnd();
   return ast;
@@ -468,7 +481,8 @@ class Parser {
         this.next();
         // ^ is right-associative; its exponent may carry a sign (2^-3). So is :=,
         // whose right side takes a "|": f(t):=ℯ^(−kt)|k=ln(3).
-        const right = t.v === "^" || t.v === ":=" ? this.expr(prec) : this.expr(prec + 1);
+        // & sits half a step below ^, so its right side still takes a power ("a"&"b"^2).
+        const right = t.v === "^" || t.v === ":=" ? this.expr(prec) : this.expr(t.v === "&" ? prec + 0.25 : prec + 1);
         left = { k: "bin", op: t.v as BinOp, a: left, b: right };
         continue;
       }

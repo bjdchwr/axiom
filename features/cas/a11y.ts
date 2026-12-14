@@ -81,7 +81,7 @@ export function graphSaid(page: GraphsPage): string {
   const shown = page.functions.filter((f) => !f.hidden && f.text.trim());
   const w = page.window;
   const rels = (page.relations ?? []).filter((r) => !r.hidden).map((r) => `rel${r.n}: ${r.text}`);
-  const pars = (page.parametrics ?? []).filter((c) => !c.hidden).map((c) => `x${c.n}(t)=${c.x}, y${c.n}(t)=${c.y}`);
+  const pars = (page.parametrics ?? []).filter((c) => !c.hidden).map((c) => (c.polar ? `r${c.n}(θ)=${c.x}` : `x${c.n}(t)=${c.x}, y${c.n}(t)=${c.y}`));
   const des = (page.des ?? []).filter((d) => !d.hidden).map((d) => `y${d.y}'=${d.rhs}${d.x0 !== undefined ? ` through (${d.x0}, ${d.y0})` : ""}`);
   const all = [...shown.map((f) => `f${f.n}(x)=${f.text}`), ...rels, ...pars, ...des];
   const fns = all.length ? all.join("; ") : "no functions";

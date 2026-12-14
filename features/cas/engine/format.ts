@@ -517,8 +517,22 @@ function dress(a: Ast, opts: FormatOptions): Ast {
   if (hint === "zeros") {
     // A system (zeros({…},{x,y})) answers as a matrix, one row per solution: [1 −4], not {1,−4}.
     if ((vars?.length ?? 0) > 1) {
-      if (a.k === "list" && a.items.length && a.items.every((r) => r.k === "list"))
-        return { k: "mat", rows: a.items.map((r) => (r as { items: Ast[] }).items) };
+      if (a.k === "list" && a.items.length && a.items.every((r) => r.k === "list")) {
+        // A variable left free (y=y) becomes an arbitrary constant, one per variable: zeros(x+y,x,y) is [−c1 c1], as checked on a real CX II CAS.
+        const constants = new Map<string, Ast>();
+        const rows = a.items.map((r) => {
+          let row = (r as { items: Ast[] }).items;
+          for (const [k, val] of row.entries()) {
+            const name = vars![k];
+            if (!name || val.k !== "sym" || val.name !== name) continue;
+            if (!constants.has(name)) constants.set(name, sym(`c${opts.counters ? ++opts.counters.c : constants.size + 1}`));
+            const c = constants.get(name)!;
+            row = row.map((x) => mapAst(x, (y) => (y.k === "sym" && y.name === name ? c : y)));
+          }
+          return row;
+        });
+        return { k: "mat", rows };
+      }
       return a;
     }
     // Real zeros in ascending order, as the handheld lists them.

@@ -50,12 +50,12 @@ export async function sampleGrid(giac: Giac, rel: string, n: number, w: GraphWin
 }
 
 /** A parametric curve's points at t = tmin, tmin + tstep, … up to tmax. */
-export type ParSamples = { n: number; pts: [number, number][] };
+export type ParSamples = { n: number; polar?: boolean; pts: [number, number][] };
 
 export async function sampleParametric(
   giac: Giac,
   names: [string, string],
-  c: { n: number; tmin: number; tmax: number; tstep: number },
+  c: { n: number; polar?: boolean; tmin: number; tmax: number; tstep: number },
 ): Promise<ParSamples> {
   const count = Math.min(2000, Math.floor((c.tmax - c.tmin) / c.tstep + 1e-9));
   const raw = await giac(
@@ -66,7 +66,7 @@ export async function sampleParametric(
     .replace(/^\[\[|\]\]$/g, "")
     .split("],[")
     .map((p) => p.split(",").map((t) => (/^[-+0-9.eE]+$/.test(t.trim()) ? Number(t) : NaN)) as [number, number]);
-  return { n: c.n, pts };
+  return { n: c.n, ...(c.polar ? { polar: true } : {}), pts };
 }
 
 export async function valueAt(giac: Giac, f: string, x: number): Promise<number> {

@@ -232,4 +232,101 @@ describe("calculator", () => {
 
     await expect(screen.getByRole("status")).toHaveText("zeros({x-2*y,x-2},x,y). Result: [2,1]");
   });
+
+  test("leaves a library call not yet refreshed as typed, lib\\obj", async ({ app, screen }) => {
+    await openCalculator(app, screen);
+    const calculator = screen.getByRole("application", "CAS calculator");
+
+    for (const k of "vslib\\area(3)") await calculator.press(k);
+    await calculator.press("Enter");
+
+    await expect(screen.getByRole("status")).toHaveText("vslib\\area(3). Result: vslib\\area(3)");
+  });
+
+  test("defines a one-line Define LibPub function and uses it", async ({ app, screen }) => {
+    await openCalculator(app, screen);
+    const calculator = screen.getByRole("application", "CAS calculator");
+
+    for (const k of "Define LibPub sq(x)=x^2") await calculator.press(k);
+    await calculator.press("Enter");
+    await screen.getByRole("status").filter({ hasText: "Result: Done" }).waitFor();
+    for (const k of "sq(3)") await calculator.press(k);
+    await calculator.press("Enter");
+
+    await expect(screen.getByRole("status")).toHaveText("sq(3). Result: 9");
+  });
+  test("keeps x≠2 as it is while x has no value, ≠ picked from ctrl =", async ({ app, screen }) => {
+    await openCalculator(app, screen);
+    const calculator = screen.getByRole("application", "CAS calculator");
+    const keys = screen.getByRole("group", "Keypad");
+
+    await calculator.press("x");
+    await keys.getByRole("button", /^ctrl/).tap();
+    await keys.getByRole("button", /^equals; ctrl: relations/).tap();
+    await screen.getByRole("menuitem", "≠").tap();
+    await calculator.press("2");
+    await calculator.press("Enter");
+
+    await expect(screen.getByRole("status")).toHaveText("x≠2. Result: x≠2");
+  });
+
+  test("answers true for x≠2 once x holds 3", async ({ app, screen }) => {
+    await openCalculator(app, screen);
+    const calculator = screen.getByRole("application", "CAS calculator");
+
+    for (const k of "x:=3") await calculator.press(k);
+    await calculator.press("Enter");
+    await screen.getByRole("status").filter({ hasText: "Result: 3" }).waitFor();
+    for (const k of "x≠2") await calculator.press(k);
+    await calculator.press("Enter");
+
+    await expect(screen.getByRole("status")).toHaveText("x≠2. Result: true");
+  });
+
+  test("joins two strings with &", async ({ app, screen }) => {
+    await openCalculator(app, screen);
+    const calculator = screen.getByRole("application", "CAS calculator");
+
+    for (const k of '"x="&string(3)') await calculator.press(k);
+    await calculator.press("Enter");
+
+    await expect(screen.getByRole("status")).toHaveText('"x="&string(3). Result: "x=3"');
+  });
+
+  test("writes factor(x^2-1,x) from the entry line's Math Actions ▸ Try to Factor", async ({ app, screen }) => {
+    await openCalculator(app, screen);
+    const calculator = screen.getByRole("application", "CAS calculator");
+
+    for (const k of "x^2") await calculator.press(k);
+    await calculator.press("ArrowRight");
+    for (const k of "-1") await calculator.press(k);
+    await calculator.press("Shift+F10");
+    await screen.getByRole("menuitem", /Math Actions$/).tap();
+    await screen.getByRole("menuitem", /Try to Factor \.\.\.$/).tap();
+    await screen.getByRole("dialog", "Factor").waitFor();
+    await calculator.press("Enter");
+    await calculator.press("Enter");
+
+    await expect(screen.getByRole("status")).toHaveText(/^factor\(x\^\(?2\)?-1,x\)\. Result: \(x-1\)[·*]?\(x\+1\)$/);
+  });
+
+  test("solves a history entry's equation from its Math Actions ▸ Solve", async ({ app, screen }) => {
+    await openCalculator(app, screen);
+    const calculator = screen.getByRole("application", "CAS calculator");
+
+    for (const k of "x^2") await calculator.press(k);
+    await calculator.press("ArrowRight");
+    for (const k of "+2x=3") await calculator.press(k);
+    await calculator.press("Enter");
+    await screen.getByRole("status").filter({ hasText: "Result:" }).waitFor();
+    await calculator.press("ArrowUp");
+    await calculator.press("Shift+F10");
+    await screen.getByRole("menuitem", /Math Actions$/).tap();
+    await screen.getByRole("menuitem", /Solve \.\.\.$/).tap();
+    await screen.getByRole("dialog", "Solve").waitFor();
+    await calculator.press("Enter");
+    await calculator.press("Enter");
+
+    await expect(screen.getByRole("status")).toHaveText(/^solve\(x\^\(?2\)?\+2[·*]?x=3,x\)\. Result: x=-3 or x=1$/);
+  });
 });

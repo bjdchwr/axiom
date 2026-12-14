@@ -15,6 +15,8 @@ import {
   encodeSource,
   ProgramError,
   readDefinition,
+  readLibraryLine,
+  sourceText,
   runProgram,
   sourceVar,
   splitArgs,
@@ -115,10 +117,12 @@ export async function programEntry(text: string, giac: Giac, opts: Opts, evaluat
   } catch (e) {
     return fail(e, sym(text.trim()));
   }
-  if (def) {
+  // A one-line library function (Define LibPub area(r)=…) is a Func returning it, kept as typed.
+  const line = def ? null : readLibraryLine(text);
+  if (def || line) {
     const locked = await lockedNames(giac);
-    if (locked.has(def.name)) return { ok: false, input: sym(text.trim()), error: "Error: Variable is locked" };
-    return define(def, giac, opts.settings);
+    if (locked.has((def ?? line)!.name)) return { ok: false, input: sym(text.trim()), error: "Error: Variable is locked" };
+    return define((def ?? line)!, giac, opts.settings, line ? text.trim() : undefined, def ? sourceText(def, text) : undefined);
   }
   if (!opts.inner) {
     const guarded = await lockCommand(text, giac, opts, evaluate);
@@ -193,12 +197,15 @@ async function execute(
   }
 }
 
-/** Define …=Func compiles to a Giac function; Define …=Prgm keeps the program's lines. Both keep the source as typed. */
-async function define(def: Definition, giac: Giac, settings: Settings): Promise<EvalResult> {
-  const shown = definitionText(def);
+/**
+ * Define …=Func compiles to a Giac function; Define …=Prgm keeps the program's lines. Both keep the
+ * source as typed (kept, a block's text with its comments: sourceText).
+ */
+async function define(def: Definition, giac: Giac, settings: Settings, typed?: string, kept?: string): Promise<EvalResult> {
+  const shown = typed ?? definitionText(def);
   const input = sym(shown);
   if (isCommand(def.name)) return { ok: false, input, error: "Error: Reserved name" };
-  const source = `${sourceVar(def.name)}:="${encodeSource(shown)}"`;
+  const source = `${sourceVar(def.name)}:="${encodeSource(kept ?? shown)}"`;
   const definitions: string[] = [];
   try {
     if (def.kind === "Func") {

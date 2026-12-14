@@ -104,7 +104,7 @@ const CTRL_SAY: Record<string, string> = {
   "10ˣ": "log",
   "(": "square brackets",
   ")": "braces",
-  ".": "capture, not available",
+  ".": "capture",
   negative: "ans",
   Left: "previous page",
   Right: "next page",
@@ -158,7 +158,8 @@ const stacked = (top: string, below: string) => (
 const NAV_LEFT: Spec[] = [
   key("esc", "esc", { k: "esc" }, { kbd: "Esc" }),
   key(<ScratchpadIcon />, "Scratchpad", { k: "scratchpad" }, { alt: "save", ctrl: { k: "save" }, kbd: "Save: Ctrl S" }),
-  key("tab", "tab", { k: "tab" }, { kbd: "Tab" }),
+  // ctrl tab moves between the apps of a split page (a Graphs page and its table), as on the handheld.
+  key("tab", "tab", { k: "tab" }, { ctrl: { k: "switchApp" }, kbd: "Tab" }),
 ];
 
 const NAV_RIGHT: Spec[] = [
@@ -264,7 +265,7 @@ const MAIN: Row[] = [
     ],
     mid: [
       num("0"),
-      num(".", { alt: "capture", ctrl: null }),
+      num(".", { alt: "capture", ctrl: { k: "capture" }, kbd: ". Capture: Ctrl ." }),
       key("(−)", "negative", { k: "char", c: "-", neg: true }, { tone: "num", ctrl: { k: "text", text: "ans" }, alt: "ans", kbd: "-. The last answer is typed ans" }),
     ],
     right: key("enter", "enter", { k: "enter" }, { ctrl: { k: "approx" }, alt: "≈", kbd: "Enter. Decimal answer: Ctrl Enter" }),

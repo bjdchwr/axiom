@@ -24,6 +24,9 @@ const PREC: Record<string, number> = {
   "≤": 6,
   "≥": 6,
   "∠": 6.5,
+  // Joined strings are bracketed as an operand of + − × ÷, a negation or a power, as the
+  // handheld shows −("a"&"b") and ("a"&"b")·x, but not beside a relation ("a"&"b"="ab").
+  "&": 6.8,
   "+": 7,
   "-": 7,
   "*": 8,
@@ -54,6 +57,13 @@ export function precOf(a: Ast): number {
   }
 }
 
+/**
+ * An operand of & is read tighter than anything but a power or an atom ("a"&"b"*2 is
+ * ("a"&"b")·2), so anything looser is bracketed to read back the same: "a"&("b"+"c").
+ * & beside & needs none: joining is the same either way round, as the handheld shows it.
+ */
+export const ampOperandBracketed = (x: Ast) => precOf(x) < 10 && !(x.k === "bin" && x.op === "&");
+
 const SPACED = new Set(["and", "or", "xor"]);
 
 export function print(a: Ast, opts: PrintOptions = {}): string {
@@ -67,7 +77,8 @@ export function print(a: Ast, opts: PrintOptions = {}): string {
     case "sym":
       return a.name;
     case "str":
-      return `"${a.v}"`;
+      // A quote in the string is written twice, as the handheld writes it.
+      return `"${a.v.replace(/"/g, '""')}"`;
     case "call":
       if (a.f === "index") return `${p(a.args[0]!)}[${a.args.slice(1).map(p).join(",")}]`;
       return `${a.f}(${a.args.map(p).join(",")})`;
@@ -102,6 +113,7 @@ export function print(a: Ast, opts: PrintOptions = {}): string {
         const r = wrap(a.b, rp < 12);
         return `${l}^${r}`;
       }
+      if (a.op === "&") return `${wrap(a.a, ampOperandBracketed(a.a))}&${wrap(a.b, ampOperandBracketed(a.b))}`;
       // Left-associative: the right side needs brackets at equal precedence
       // for − and / (a−(b−c), a/(b*c)); relations never chain.
       const rightTight = a.op === "-" || a.op === "/" || prec === 6;

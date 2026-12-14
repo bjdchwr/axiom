@@ -21,12 +21,12 @@ import type { EngineProgress, EngineStatus } from "../engine/client";
 import { CheckBox } from "../menus/wizard";
 import { download, screenPng } from "./capture";
 import { HOME_APPS } from "../files/home";
+import { REPO_URL } from "./footer";
 
 /** A dialog's button, in place of OK. */
 export type Choice = { label: string; run: () => void };
 
-/** This program's source, and Giac's (GPL v3 §5d: an interactive program shows where its source is). */
-const CAS_SOURCE = "https://github.com/notnooob/axiom";
+/** Giac's source; Axiom's is REPO_URL (GPL v3 §5d: an interactive program shows where its source is). */
 const GIAC_SOURCE = "https://www-fourier.univ-grenoble-alpes.fr/~parisse/giac.html";
 
 /** The GPL's notices, kept to one quiet line at the foot of Settings, and Install app when the browser offers it. */
@@ -41,7 +41,7 @@ export function Legal() {
         GNU GPL v3
       </a>
       , with no warranty.{" "}
-      <a href={CAS_SOURCE} className={cn(link, "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus/60 active:opacity-80 aria-disabled:opacity-50 aria-disabled:pointer-events-none")}>
+      <a href={REPO_URL} className={cn(link, "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus/60 active:opacity-80 aria-disabled:opacity-50 aria-disabled:pointer-events-none")}>
         Source
       </a>
       . Maths by{" "}

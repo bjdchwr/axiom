@@ -361,7 +361,14 @@ export function translate(input: Ast, settings: Ctx): Translation {
       if (ast.k === "bin" && ast.op === "|") {
         const v = vars?.[0] ?? "x";
         const cond = toGiac(ast.b, settings);
-        const roots = `flatten([${toGiac(core, settings)}])`;
+        // Between two bounds (Solve Numerically's Lower and Upper) the interval is searched too, whatever the guess:
+        // nSolve(x²=4,x=1)|−5≤x≤0 is −2., as checked on a real CX II CAS.
+        const c = ast.b;
+        const within =
+          core.args[0] && c.k === "bin" && (c.op === "≤" || c.op === "<") && c.a.k === "bin" && (c.a.op === "≤" || c.a.op === "<") && c.a.b.k === "sym" && c.a.b.name === v
+            ? `,fsolve(${toGiac(core.args[0], settings)},${v}=${toGiac(c.a.a, settings)}..${toGiac(c.b, settings)})`
+            : "";
+        const roots = `flatten([${toGiac(core, settings)}${within}])`;
         return { giac: `select(t_->evalb(subst(${cond},${v}=t_)),${roots})`, hint, vars, ...flags };
       }
     } else if (core.f === "completeSquare" && core.args[0]?.k === "bin" && core.args[0].op === "=") {
@@ -387,14 +394,15 @@ export function translate(input: Ast, settings: Ctx): Translation {
   if (core.k === "not" && wholeLiteral(core.a) === null) hint = "bool";
   if (ast.k === "bin" && ast.op === "|" && hint === "plain" && conjuncts(ast.b).every((c) => c.k === "bin" && c.op === "="))
     Object.assign(flags, { substituted: true });
-  // solve(…)|x≠1: Giac takes no ≠ assumption, so those answers are filtered afterwards.
-  if (ast.k === "bin" && ast.op === "|" && hint === "solve" && vars?.length === 1) {
+  // solve(…)|x≠1 and zeros(…)|x≠2: Giac takes no ≠ assumption, so those answers are filtered afterwards.
+  const unknown = hint === "solve" && vars?.length === 1 ? vars[0] : hint === "zeros" && core.k === "call" && core.args[1]?.k === "sym" ? core.args[1].name : undefined;
+  if (ast.k === "bin" && ast.op === "|" && unknown) {
     const conds = conjuncts(ast.b);
     const neq = conds.filter((c) => c.k === "bin" && c.op === "≠");
     const others = conds.filter((c) => !(c.k === "bin" && c.op === "≠"));
     if (neq.length) {
       // Built on t_ itself: Giac decides x≠1 as true before any substitution.
-      const onT = (c: Ast) => mapAst(c, (x) => (x.k === "sym" && x.name === vars[0] ? sym("t_") : x));
+      const onT = (c: Ast) => mapAst(c, (x) => (x.k === "sym" && x.name === unknown ? sym("t_") : x));
       const test = neq.map((c) => `(${toGiac(onT(c), settings)})`).join(" and ");
       const inner = others.length ? toGiac({ k: "bin", op: "|", a: core, b: andAll(others) }, settings) : toGiac(core, settings);
       return { giac: `select(t_->${test},${inner})`, hint, vars, ...flags };
@@ -817,6 +825,11 @@ export function toGiac(a: Ast, s: Ctx): string {
     case "post":
       return postToGiac(a.op, a.a, s);
     case "bin": {
+      // "ab"&"cd" joins two strings. Anything else on either side (a number, a list, a
+      // name with nothing stored) is refused, as on the handheld; Giac's + would join "ab"&3.
+      // Raised as Giac's error, so it stops the whole entry ("a"&x=2 too).
+      if (a.op === "&")
+        return `((p_,q_)->ifte(type(p_)==DOM_STRING and type(q_)==DOM_STRING,p_+q_,error("Wrong kind of input")))(${t(a.a)},${t(a.b)})`;
       // r∠θ is r·ℯ^(iθ), θ in the current angle unit.
       if (a.op === "∠") return `((${t(a.a)})*exp(i*(${t(a.b)})${s.angle === "deg" ? `*${DEG}` : s.angle === "grad" ? "*pi/200" : ""}))`;
       if (a.op === "^" && a.a.k === "sym" && a.a.name === "ℯ") return g("exp", t(a.b));
@@ -1138,10 +1151,11 @@ function exactCall(f: string, args: Ast[], ctx: Ctx): string {
     case "zeros":
     case "cZeros": {
       // zeros({e1,e2},{x,y}): every expression equal to 0, as a system. Giac's zeros takes one expression.
+      // zeros(x+y,{x,y}) too, one expression in several variables: a row per solution, [−c1 c1], as checked on a real CX II CAS.
       const [exprs, target] = args;
-      if (exprs?.k === "list" && target?.k === "list") {
+      if (exprs && target?.k === "list") {
         const gf = f === "zeros" ? "solve" : "csolve";
-        return g("normal", g(gf, `[${exprs.items.map(t).join(",")}]`, `[${target.items.map(t).join(",")}]`));
+        return g("normal", g(gf, `[${(exprs.k === "list" ? exprs.items : [exprs]).map(t).join(",")}]`, `[${target.items.map(t).join(",")}]`));
       }
       return g(f, ...A);
     }
@@ -1325,6 +1339,10 @@ function exactCall(f: string, args: Ast[], ctx: Ctx): string {
         if (A[i + 1] !== undefined) out.push(A[i + 1]!, A[i]!);
         else out.push(A[i]!);
       }
+      // No otherwise: undef, as on the handheld. Giac throws "No case applies" where no piece
+      // holds, which stops its runtime and restarts the engine (a graph sampled across the gap
+      // never drew, restarting it over and over).
+      if (A.length % 2 === 0) out.push("undef");
       return g("piecewise", ...out);
     }
     case "when":
